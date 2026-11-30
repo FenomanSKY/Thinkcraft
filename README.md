@@ -21,6 +21,7 @@ It runs entirely on your own computer: no account, no cloud, projects are plain 
 - [Features](#features)
 - [Supported parts](#supported-parts)
 - [Install](#install)
+- [Is it safe?](#is-it-safe)
 - [Run from source](#run-from-source)
 - [Project files](#project-files)
 - [Development](#development)
@@ -146,6 +147,24 @@ the app, Arduino CLI, the Arduino AVR core and the libraries used by the example
 after installing. Projects are saved in `%APPDATA%\Thinkcraft\projects`.
 
 The first launch takes a little longer while the Arduino toolchain is set up.
+
+## Is it safe?
+
+Windows may show **"Windows protected your PC"** when you run the installer. The installer is not code-signed
+(signing certificates are a yearly paid service), and SmartScreen warns about every new unsigned download. It is
+not a virus detection. Click **More info** → **Run anyway**.
+
+Before that, you can check the file:
+
+- **Hash:** `Get-FileHash .\Thinkcraft.Setup.0.0.1.exe -Algorithm SHA256` must print
+  `224f01074a9db08923760758e967b6a0fe1cfb55d7d7aa6342f813d271b8b4d7`.
+- **What it does:** [SECURITY.md](SECURITY.md) lists every program it starts, every folder it writes and its network
+  use (none: no telemetry, no update check, the window only talks to its own server on `127.0.0.1`). Each claim
+  points to the code. You can ask an AI agent to check them; [AGENTS.md](AGENTS.md) tells it where to look.
+- **Measure it yourself:** in a clone of this repository (after `npm install`),
+  `node apps/desktop/test/network.e2e.mjs "<path to Thinkcraft.exe>"` runs the app, compiles and runs an example, and
+  fails if any connection leaves your computer.
+- **Or build it yourself** from this source code (below).
 
 ## Run from source
 
