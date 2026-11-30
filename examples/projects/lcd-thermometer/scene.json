@@ -1,0 +1,43 @@
+{
+  "$comment": "// [Diubah oleh Codex - 2026-11-29] Indikator warna 3D untuk templat termometer.",
+  "format": "rakit-scene",
+  "version": 1,
+  "units": "mm",
+  "upAxis": "Z",
+  "gridSnapMm": 1,
+  "objects": [
+    {
+      "kind": "shape",
+      "id": "indicator",
+      "name": "Temperature indicator",
+      "parentId": null,
+      "shape": "sphere",
+      "transform": {
+        "position": [
+          0,
+          0,
+          18
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        32,
+        32,
+        32
+      ],
+      "color": "#789685",
+      "segments": 24,
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.02,
+        "friction": 0.4
+      }
+    }
+  ]
+}

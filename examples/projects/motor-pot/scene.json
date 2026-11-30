@@ -1,0 +1,43 @@
+{
+  "format": "rakit-scene",
+  "version": 1,
+  "units": "mm",
+  "upAxis": "Z",
+  "gridSnapMm": 1,
+  "objects": [
+    {
+      "kind": "shape",
+      "id": "rotor",
+      "name": "Motor rotor",
+      "parentId": null,
+      "shape": "box",
+      "transform": {
+        "position": [
+          0,
+          0,
+          10
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        75,
+        12,
+        10
+      ],
+      "color": "#689879",
+      "segments": 16,
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "kinematic",
+        "massKg": 0.02,
+        "friction": 0.4
+      }
+    }
+  ],
+  "$comment": "// [Diubah oleh Codex - 2026-11-29] Geometri contoh."
+}

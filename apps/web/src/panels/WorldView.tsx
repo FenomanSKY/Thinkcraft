@@ -1,0 +1,433 @@
+// [Diubah oleh Codex - 2026-11-30] Hubungkan fisika dan sensor ke timeline worker di luar pembaruan React.
+// [Diubah oleh Codex - 2026-11-30] Hubungkan input substep per binding dan bersihkan override visual yang terlepas.
+// [Diubah oleh Codex - 2026-11-30] Paparkan snapshot dunia aktif melalui window.__thinkcraftWorld khusus DEV.
+// [Diubah oleh Codex - 2026-11-29] Override motor/relay aktif sejak awal dan dibersihkan saat binding berubah
+// [Diubah oleh Codex - 2026-11-29] Peralatan bentuk, penempatan dari Library, dan penguncian saat simulasi.
+import { useEffect, useRef, useState } from "react";
+import {
+  PARAMETRIC_SHAPE_KINDS,
+  SHAPE_DISPLAY_NAMES,
+  createWorld,
+  type AlignMode,
+  type AxisName,
+  type CameraMode,
+  type ParametricShapeKind,
+  type ProjectionMode,
+  type SceneDoc,
+  type SensorEvent,
+  type SnapStepMm,
+  type TransformTool,
+  type WorldController,
+  type WorldMode,
+} from "@rakit/world3d";
+import { getSimTimelineSnapshot, subscribeSimTimeline, useStudio } from "../store/store";
+import { bindingForSensor, bindingStates, sensorInputs, sensorSubscriptions } from "../world/bindings";
+import { PhysicsTimeline, simOwnsWorld, type PartStates } from "../world/physicsTimeline";
+import { Icon, type IconName } from "../components/Icon";
+import { worldBus } from "../world/bus";
+import { SHAPE_DRAG_TYPE, shapePalette, type PaletteShape } from "./Library";
+
+declare global {
+  interface Window {
+    __thinkcraftWorld?: { bodies: WorldController["physicsBodies"] };
+  }
+}
+
+const SNAPS: SnapStepMm[] = [0.5, 1, 2, 5, 10];
+const IMPORT_ACCEPT = ".stl,.obj,.3mf";
+const AXES = ["x", "y", "z"] as const;
+const ALIGN_MODES = ["min", "center", "max"] as const;
+
+function parsePaletteShape(data: string): PaletteShape | null {
+  try {
+    const value = JSON.parse(data) as PaletteShape | null;
+    return value && PARAMETRIC_SHAPE_KINDS.includes(value.kind) &&
+      (value.role === "solid" || value.role === "hole") ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The 3D viewport (World = simulation view, Design = Solid/Hole modeling).
+ * Every edit the world makes arrives as a WorldCommand and goes through the global undo history;
+ * undo/redo/open push the store's scene back into the world. Simulation state reaches the world
+ * only as runtime overrides via project bindings (never saved, never undoable).
+ * In World mode, Rapier physics runs while the simulation runs: tomatoes roll, the kinematic parts
+ * follow their bindings, and physics sensors ("sensor:<input>" bindings) feed the simulated parts.
+ */
+export function WorldView({ mode }: { mode: WorldMode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<WorldController | null>(null);
+  const lastScene = useRef<SceneDoc | null>(null);
+  const timelineRef = useRef<PhysicsTimeline | null>(null);
+  const activeWrites = useRef(new Set<string>());
+  const latestReadings = useRef(new Map<string, SensorEvent>());
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const simState = useStudio((s) => s.sim.state);
+  const editingDisabled = simOwnsWorld(simState);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [tool, setTool] = useState<TransformTool>("translate");
+  const [camera, setCamera] = useState<CameraMode>("orbit");
+  const [projection, setProjection] = useState<ProjectionMode>("perspective");
+  const [shape, setShape] = useState<ParametricShapeKind>("box");
+  const [error, setError] = useState<string | null>(null);
+  const [editMenu, setEditMenu] = useState(false);
+
+  const scene = useStudio((s) => s.doc.scene);
+  const snap = scene.gridSnapMm ?? 1;
+  const theme = useStudio((s) => s.ui.theme);
+  const selection = useStudio((s) => s.worldSelection);
+
+  // Create / dispose the world.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const world = createWorld(el, { mode, units: "mm", snapMm: snap });
+    worldRef.current = world;
+    activeWrites.current.clear();
+    latestReadings.current.clear();
+    if (import.meta.env.DEV && mode === "world") window.__thinkcraftWorld = { bodies: () => world.physicsBodies() };
+    const initial = useStudio.getState().doc.scene;
+    world.setScene(initial);
+    lastScene.current = initial;
+    // Fit once the canvas has its real size (the first layout happens after mount).
+    const fitId = requestAnimationFrame(() => {
+      world.resize();
+      if (initial.objects.length) world.fit("all");
+    });
+    const offs = [
+      world.on("command", (cmd) => {
+        lastScene.current = useStudio.getState().applyWorldCommand(cmd);
+      }),
+      world.on("select", (ids) => useStudio.getState().setWorldSelection(ids)),
+      world.on("cameraChange", (state) => { setCamera(state.mode); setProjection(state.projection); }),
+      world.on("error", (e) => setError(e.message)),
+      world.on("sensor", (reading) => {
+        if (reading.sensorId === undefined) return;
+        const previous = latestReadings.current.get(reading.sensorId);
+        latestReadings.current.set(reading.sensorId, reading);
+        sendReading(reading, previous);
+      }),
+    ];
+    const initialSim = getSimTimelineSnapshot();
+    world.setEditingEnabled(!simOwnsWorld(initialSim.state));
+    if (mode === "world") {
+      configureSensors(world, latestReadings.current);
+      const timeline = new PhysicsTimeline(world, initialSim, (parts, state) => {
+        applyBindings(world, activeWrites.current, parts, simOwnsWorld(state));
+      }, () => latestReadings.current.clear());
+      timelineRef.current = timeline;
+      offs.push(subscribeSimTimeline((batch) => timeline.ingest(batch)));
+    } else {
+      refreshBindings();
+    }
+    const ro = new ResizeObserver(() => world.resize());
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(fitId);
+      ro.disconnect();
+      offs.forEach((off) => off());
+      if (import.meta.env.DEV && mode === "world") delete window.__thinkcraftWorld;
+      world.dispose();
+      worldRef.current = null;
+      timelineRef.current = null;
+      useStudio.getState().setWorldSelection([]);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
+  // Undo / redo / project switch: push the store's scene into the world.
+  useEffect(() => {
+    const world = worldRef.current;
+    if (!world || scene === lastScene.current) return;
+    world.setScene(scene);
+    lastScene.current = scene;
+    activeWrites.current.clear();
+    latestReadings.current.clear();
+    refreshBindings();
+  }, [scene]);
+
+  useEffect(() => {
+    // Wait a frame so the new theme tokens are applied to the document first.
+    const id = requestAnimationFrame(() => worldRef.current?.refreshTheme());
+    return () => cancelAnimationFrame(id);
+  }, [theme]);
+
+  function refreshBindings() {
+    const world = worldRef.current;
+    if (!world) return;
+    const timeline = timelineRef.current;
+    if (timeline) timeline.refresh();
+    else {
+      const { partStates, sim } = useStudio.getState();
+      applyBindings(world, activeWrites.current, partStates, simOwnsWorld(sim.state));
+    }
+  }
+
+  // Project edits and manual sensor overrides still come from the Studio store.
+  useEffect(
+    () =>
+      useStudio.subscribe((s, prev) => {
+        const world = worldRef.current;
+        if (!world) return;
+        const bindingsChanged = s.doc.file?.bindings !== prev.doc.file?.bindings;
+        if (modeRef.current === "world" && (bindingsChanged || s.doc.parts !== prev.doc.parts)) {
+          configureSensors(world, latestReadings.current);
+        }
+        if (bindingsChanged || (!timelineRef.current && (s.partStates !== prev.partStates || s.sim.state !== prev.sim.state))) {
+          refreshBindings();
+        }
+        if (s.manualOverrides !== prev.manualOverrides) {
+          for (const reading of latestReadings.current.values()) {
+            const partId = bindingForSensor(s.doc.file?.bindings ?? [], reading)?.partId;
+            if (partId && prev.manualOverrides[partId] && !s.manualOverrides[partId]) sendReading(reading);
+          }
+        }
+        if (s.sim.state !== prev.sim.state) world.setEditingEnabled(!simOwnsWorld(s.sim.state));
+      }),
+    [],
+  );
+
+  const w = () => worldRef.current;
+
+  useEffect(
+    () =>
+      worldBus.on((r) => {
+        const world = worldRef.current;
+        if (!world) return;
+        if (r.type === "select") {
+          world.select(r.ids);
+          if (r.ids.length) world.fit("selection");
+        } else if (r.type === "import" && modeRef.current === "design" && !simOwnsWorld(useStudio.getState().sim.state)) {
+          fileInput.current?.click();
+        }
+      }),
+    [],
+  );
+  useEffect(() => {
+    const add = (e: Event) => {
+      const { kind, role } = (e as CustomEvent<PaletteShape>).detail;
+      if (!simOwnsWorld(useStudio.getState().sim.state)) worldRef.current?.addShape(kind, undefined, { role });
+    };
+    const duplicate = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "d" ||
+        !(target instanceof HTMLElement) || target.closest("input, textarea, select, [contenteditable], .monaco-editor, .blocks-ws")) return;
+      const state = useStudio.getState();
+      if (simOwnsWorld(state.sim.state) || !state.worldSelection.length || !worldRef.current) return;
+      e.preventDefault();
+      if (!e.repeat) worldRef.current.duplicate(state.worldSelection);
+    };
+    shapePalette.addEventListener("add", add);
+    window.addEventListener("keydown", duplicate);
+    return () => {
+      shapePalette.removeEventListener("add", add);
+      window.removeEventListener("keydown", duplicate);
+    };
+  }, []);
+  const onImport = async (file: File) => {
+    setError(null);
+    try {
+      const world = w();
+      if (!world || editingDisabled) return;
+      const data = await file.arrayBuffer();
+      if (world !== w()) return;
+      await world.importMesh({ fileName: file.name, data, unit: "mm" });
+      if (world === w()) world.fit("selection");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const has = selection.length > 0;
+  const editable = scene.objects.filter((obj) => selection.includes(obj.id) && !obj.locked);
+  const editableIds = editable.map((obj) => obj.id);
+  const canChange = !editingDisabled && editable.length > 0;
+
+  const objectCount = scene.objects.length;
+  const TOOL_ICON: Record<TransformTool, IconName> = { select: "pointer", translate: "move", rotate: "rotate" };
+  const TOOL_LABEL: Record<TransformTool, string> = { select: "Select", translate: "Move", rotate: "Rotate" };
+
+  return (
+    <section className={`world world-${mode}`} aria-label={mode === "design" ? "Shape design" : "3D world"}>
+      <div className="pane-head">
+        <Icon name={mode === "design" ? "layers" : "cube"} />
+        <b>{mode === "design" ? "Shape design" : "3D world"}</b>
+        <span className="spacer" />
+        <span className="mono muted">{objectCount} object{objectCount === 1 ? "" : "s"}{mode === "design" ? " · mm" : ""}</span>
+      </div>
+      <div className="world-actions" role="toolbar" aria-label="Shape tools">
+        <div className="world-action-group">
+          <select aria-label="Shape" disabled={editingDisabled} value={shape} onChange={(e) => setShape(e.target.value as ParametricShapeKind)}>
+            {PARAMETRIC_SHAPE_KINDS.map((k) => (
+              <option key={k} value={k}>{SHAPE_DISPLAY_NAMES[k]}</option>
+            ))}
+          </select>
+          <button className="btn" disabled={editingDisabled} onClick={() => w()?.addShape(shape)}><Icon name="plus" size={14} /> Add</button>
+        </div>
+        <div className="world-edit-menu" onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setEditMenu(false);
+        }} onKeyDown={(e) => {
+          if (e.key === "Escape" && editMenu) {
+            setEditMenu(false);
+            e.currentTarget.querySelector("button")?.focus();
+          }
+        }}>
+          <button type="button" className="btn ghost world-edit-trigger" aria-expanded={editMenu}
+            onClick={() => setEditMenu(!editMenu)}>
+            <Icon name="sliders" size={14} /> Selection tools
+          </button>
+          <div className={editMenu ? "world-selection-tools is-open" : "world-selection-tools"}>
+            <div className="world-action-group">
+              <button className="btn ghost" disabled={!canChange} aria-pressed={editable.length > 0 && editable.every((o) => o.role === "solid")} onClick={() => w()?.setRole(editableIds, "solid")}>Solid</button>
+              <button className="btn ghost" disabled={!canChange} aria-pressed={editable.length > 0 && editable.every((o) => o.role === "hole")} onClick={() => w()?.setRole(editableIds, "hole")}>Hole</button>
+              <button className="btn ghost" disabled={!canChange || editable.length < 2 || !editable.some((o) => o.role === "solid")} onClick={() => void w()?.group(editableIds)}>Group</button>
+              <button className="btn ghost" disabled={!canChange || selection.length !== 1 || editable[0]?.kind !== "group"} onClick={() => w()?.ungroup(editableIds[0]!)}>Ungroup</button>
+            </div>
+            <div className="world-action-group">
+              <button className="btn ghost" disabled={editingDisabled || !has} title="Duplicate (Ctrl+D)" onClick={() => w()?.duplicate(selection)}><Icon name="copy" size={14} /> Duplicate</button>
+              <select aria-label="Align" disabled={!canChange || editable.length < 2} value="" onChange={(e) => {
+                const [axis, alignMode] = e.target.value.split(":") as [AxisName, AlignMode];
+                w()?.align(editableIds, axis, alignMode);
+              }}>
+                <option value="" disabled>Align</option>
+                {AXES.map((axis) => (
+                  <optgroup key={axis} label={axis.toUpperCase()}>
+                    {ALIGN_MODES.map((edge) => <option key={edge} value={`${axis}:${edge}`}>{axis.toUpperCase()} {edge}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+              <select aria-label="Mirror" disabled={!canChange} value="" onChange={(e) => w()?.mirror(editableIds, e.target.value as AxisName)}>
+                <option value="" disabled>Mirror</option>
+                {AXES.map((axis) => <option key={axis} value={axis}>{axis.toUpperCase()}</option>)}
+              </select>
+              <input type="color" className="world-color" aria-label="Selection color" title="Selection color"
+                disabled={!canChange} value={/^#[\da-f]{6}$/i.test(editable[0]?.color ?? "") ? editable[0]!.color : "#9db7a2"}
+                onChange={(e) => w()?.setColor(editableIds, e.target.value)} />
+              <button className="icon-btn ghost" title="Delete selection" aria-label="Delete" disabled={!canChange} onClick={() => w()?.remove(editableIds)}><Icon name="trash" /></button>
+              {mode === "design" && (
+                <button className="icon-btn ghost" aria-label="Import…" title="Import model" disabled={editingDisabled}
+                  onClick={() => fileInput.current?.click()}><Icon name="upload" size={14} /></button>
+              )}
+            </div>
+          </div>
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          accept={IMPORT_ACCEPT}
+          hidden
+          aria-label="Import model file"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void onImport(f);
+          }}
+        />
+      </div>
+      <div ref={host} className="world-canvas"
+        onDragOver={(e) => {
+          if (editingDisabled || !e.dataTransfer.types.includes(SHAPE_DRAG_TYPE)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={(e) => {
+          if (editingDisabled || !e.dataTransfer.types.includes(SHAPE_DRAG_TYPE)) return;
+          e.preventDefault();
+          const world = w();
+          const at = world?.workplanePoint(e.clientX, e.clientY);
+          if (world && at) {
+            const value = parsePaletteShape(e.dataTransfer.getData(SHAPE_DRAG_TYPE));
+            if (value) world.addShape(value.kind, at, { role: value.role });
+          }
+        }}>
+        {editingDisabled && <span className="world-edit-hint" role="status">Stop the simulation to edit</span>}
+      </div>
+      <div className="world-bar">
+        <div className="tool-group" role="group" aria-label="Transform tool">
+          {(["select", "translate", "rotate"] as TransformTool[]).map((t) => (
+            <button key={t} className={tool === t ? "icon-btn ghost on" : "icon-btn ghost"} aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} title={TOOL_LABEL[t]}
+              onClick={() => { setTool(t); w()?.setTool(t); }}>
+              <Icon name={TOOL_ICON[t]} />
+            </button>
+          ))}
+        </div>
+        <select className="bare" disabled={editingDisabled} aria-label="Snap" title="Snap step" value={snap} onChange={(e) => { const v = Number(e.target.value) as SnapStepMm; w()?.setSnap(v); }}>
+          {SNAPS.map((s) => <option key={s} value={s}>{s} mm</option>)}
+        </select>
+        <span className="sep" />
+        <div className="tool-group" role="group" aria-label="Camera mode">
+          {(["orbit", "fly"] as CameraMode[]).map((c) => (
+            <button key={c} className={camera === c ? "icon-btn ghost on" : "icon-btn ghost"} aria-pressed={camera === c} aria-label={c === "orbit" ? "Orbit" : "Fly"}
+              title={c === "orbit" ? "Orbit camera" : "Fly camera (WASD)"} onClick={() => { setCamera(c); w()?.setCameraMode(c); }}>
+              <Icon name={c === "orbit" ? "orbit" : "fly"} />
+            </button>
+          ))}
+        </div>
+        <button className="btn ghost mono" title="Perspective / orthographic"
+          onClick={() => {
+            const p: ProjectionMode = projection === "perspective" ? "orthographic" : "perspective";
+            setProjection(p);
+            w()?.setProjection(p);
+          }}>
+          {projection === "perspective" ? "Persp" : "Ortho"}
+        </button>
+        <span className="spacer" />
+        {mode === "world" && (
+          <>
+            <span className={`physics-chip ${simState === "running" ? "on" : ""}`} aria-label="Physics status" title="Physics runs with the simulation">
+              <i /> <span className="chip-txt">Physics {simState === "running" ? "running" : simState === "paused" ? "paused" : "off"}</span>
+            </span>
+            <button className="icon-btn ghost" title="Reset physics: put every object back where the scene places it" aria-label="Reset physics" onClick={() => w()?.resetPhysics()}>
+              <Icon name="reset" />
+            </button>
+          </>
+        )}
+        <button className="icon-btn ghost" title={has ? "Fit selection" : "Fit all"} aria-label="Fit" onClick={() => w()?.fit(has ? "selection" : "all")}><Icon name="target" /></button>
+      </div>
+      {error && (
+        <div className="world-error" role="alert">
+          {error} <button className="link" onClick={() => setError(null)}>Dismiss</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function configureSensors(world: WorldController, latest: Map<string, SensorEvent>) {
+  const { doc } = useStudio.getState();
+  const specs = sensorSubscriptions(doc.file?.bindings ?? [], doc.parts);
+  for (const [id, reading] of latest) {
+    if (!specs.some((spec) => spec.id === id && spec.objectId === reading.objectId && spec.kind === reading.kind)) latest.delete(id);
+  }
+  world.setSensors(specs);
+}
+
+function sendReading(reading: SensorEvent, previous?: SensorEvent) {
+  const st = useStudio.getState();
+  const binding = bindingForSensor(st.doc.file?.bindings ?? [], reading);
+  if (!binding) return;
+  const part = st.doc.parts.find(({ id }) => id === binding.partId);
+  if (!part) return;
+  const oldInputs = previous ? new Map(sensorInputs(binding, previous, part.kind)) : undefined;
+  for (const [key, value] of sensorInputs(binding, reading, part.kind)) {
+    if (oldInputs?.get(key) !== value) st.liveInput(binding.partId, key, value);
+  }
+}
+
+function applyBindings(world: WorldController, active: Set<string>, partStates: PartStates, enabled: boolean) {
+  const { doc } = useStudio.getState();
+  const states = enabled
+    ? bindingStates(doc.file?.bindings ?? [], partStates, doc.scene)
+    : new Map();
+  for (const id of active) if (!states.has(id)) world.clearObjectState(id);
+  active.clear();
+  for (const [id, state] of states) {
+    world.setObjectState(id, {
+      conveyorSpeedMmS: undefined, rotationDeg: undefined, position: undefined, color: undefined, glow: undefined, screen: undefined,
+      ...state,
+    });
+    active.add(id);
+  }
+}

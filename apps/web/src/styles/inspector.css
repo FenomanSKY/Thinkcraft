@@ -1,0 +1,962 @@
+/* // [Diubah oleh Codex - 2026-11-30] Sesuaikan lebar label parameter dan pilihan sumbu binding. */
+/* [Diubah oleh Gemini - 2026-11-29] Inspector card styling (design screens b, h, j, k) and draggable splitters. */
+
+/* ---- Draggable panel splitters (1 px visible line, expanded hit target) ---- */
+.splitter {
+  position: relative;
+  background: var(--line);
+  flex: none;
+  z-index: var(--z-tools);
+  transition: background var(--duration-fast);
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+}
+.splitter.vertical {
+  width: 1px;
+  min-width: 1px;
+  cursor: col-resize;
+  touch-action: pan-y;
+}
+.splitter.vertical::after {
+  inset: 0 -4px;
+}
+.splitter.horizontal {
+  height: 1px;
+  min-height: 1px;
+  cursor: row-resize;
+  touch-action: pan-x;
+}
+.splitter.horizontal::after {
+  inset: -4px 0;
+}
+.splitter:hover,
+.splitter:focus-visible,
+.splitter.dragging {
+  background: var(--accent);
+}
+.splitter:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.splitter:focus-visible::after {
+  border: 1px solid var(--focus);
+}
+
+/* ---- Inspector shell ---- */
+.inspector {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+}
+.insp-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.insp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: thin;
+}
+
+/* // [Diubah oleh Codex - 2026-11-29] Keep simulation-disabled object fields in the inspector scroll area. */
+.object-fields { min-inline-size: 0; border: 0; margin: 0; padding: 0; }
+
+/* ---- Sections ---- */
+.insp-sec {
+  padding: 15px 10px 15px 15px;
+  border-bottom: 1px solid var(--line);
+}
+.insp-sec:last-child {
+  border-bottom: 0;
+}
+.insp-sec h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 11px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.insp-sec h4 .ico {
+  color: var(--text-muted);
+}
+.insp-linehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.insp-linehead h4 {
+  margin: 0;
+}
+.insp-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.insp-sec > .insp-help:first-child {
+  margin-top: 0;
+}
+.insp-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+  font: 11px var(--font-mono);
+  padding: 3px 7px;
+  flex: none;
+}
+
+/* ---- Object / Part head card ---- */
+.insp-obj-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.insp-obj-tile {
+  width: 43px;
+  height: 43px;
+  border-radius: 6px;
+  background: var(--accent-wash);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.insp-obj-tile .part-thumb {
+  width: 35px;
+  height: 35px;
+}
+.insp-obj-meta {
+  flex: 1;
+  min-width: 0;
+}
+.insp-caption {
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.insp-obj-meta h3 {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.insp-title-input {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 1px 3px;
+  margin: 1px 0 0 -4px;
+}
+.insp-title-input:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-0);
+}
+.insp-title-input:focus {
+  border-color: var(--accent);
+  background: var(--surface-0);
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.insp-obj-head + .insp-kv {
+  margin-top: 12px;
+}
+
+/* ---- Solid / Hole segmented radio switch (Design + Surface) ---- */
+.insp-solid-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.insp-solid-switch.mini {
+  margin-top: 0;
+  width: 112px;
+  flex: none;
+  gap: 4px;
+}
+.insp-solid-switch button {
+  flex: 1;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast);
+}
+.insp-solid-switch.mini button {
+  min-height: 26px;
+  padding: 2px 4px;
+  font-size: 11px;
+  gap: 3px;
+}
+.insp-solid-switch.mini .ico,
+.insp-solid-switch.mini .hole-hatch {
+  display: none;
+}
+.insp-solid-switch button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.insp-solid-switch button.picked {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.hole-hatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+  background: repeating-linear-gradient(-45deg, transparent 0 3px, currentColor 3px 4.2px);
+}
+
+/* ---- Key-value & edge-aligned property fields ---- */
+.insp-kv-list {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.insp-kv,
+.insp-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  min-height: 30px;
+}
+.insp-joints .insp-kv {
+  min-height: 25px;
+}
+.insp-kv + .insp-kv,
+.insp-field + .insp-field {
+  margin-top: 6px;
+}
+.insp-kv > span,
+.insp-kv > dt,
+.insp-field > span {
+  color: var(--text-muted);
+  min-width: 0;
+}
+.insp-kv > b,
+.insp-kv > dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.insp-field select,
+.insp-unit-input,
+input[type="color"].insp-color-bar {
+  width: 112px;
+  flex: none;
+}
+.insp-field select {
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text);
+  min-width: 0;
+}
+input[type="color"].insp-color-bar {
+  height: 27px;
+  padding: 2px 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--surface-0);
+  cursor: pointer;
+}
+.insp-unit-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding-right: 7px;
+}
+.insp-unit-input:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.insp-unit-input input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 4px 4px 4px 7px;
+  font: 12px var(--font-mono);
+  color: var(--text);
+  outline: none;
+}
+.insp-unit-input small {
+  color: var(--text-subtle);
+  font: 10.5px var(--font-mono);
+  flex: none;
+}
+
+/* Strip native number spinners inside Inspector fields (matches prototype) */
+.inspector input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.inspector input[type="number"]::-webkit-inner-spin-button,
+.inspector input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+/* ---- Transform / Geometry axis fields (X/Y/Z or L/W/H inside field) ---- */
+.insp-axis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 10px 0 5px;
+}
+.insp-sec h4 + .insp-axis-head {
+  margin-top: 0;
+}
+.insp-axis-head small {
+  color: var(--text-subtle);
+  font: 10.5px var(--font-mono);
+}
+.insp-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.insp-axis {
+  display: flex;
+  align-items: center;
+  height: 27px;
+  min-width: 0;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding-left: 6px;
+}
+.insp-axis:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.insp-axis > span {
+  font: 600 10px var(--font-mono);
+  flex: none;
+  user-select: none;
+}
+.insp-axis.axis-0 > span {
+  color: var(--wire-red);
+}
+.insp-axis.axis-1 > span {
+  color: var(--live);
+}
+.insp-axis.axis-2 > span {
+  color: var(--info);
+}
+.insp-axis input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 3px 4px;
+  font: 11px var(--font-mono);
+  color: var(--text);
+  outline: none;
+}
+
+/* ---- Visibility checkboxes & multi-select ---- */
+.insp-checks {
+  display: flex;
+  gap: 14px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.insp-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.insp-checks input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.insp-multi-list {
+  list-style: none;
+  margin: 12px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 5px;
+}
+.insp-multi-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.insp-multi-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Connected binding cards & add binding form ---- */
+.insp-binding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.insp-binding-card {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.insp-bind-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.insp-bind-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--type-micro);
+  color: var(--live);
+  font-weight: 500;
+}
+.insp-led {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--live);
+  flex: none;
+}
+.insp-bind-tag {
+  margin-left: auto;
+  font: 10px var(--font-mono);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-muted);
+}
+.insp-bind-tag.read {
+  color: var(--live);
+  background: var(--live-wash);
+}
+.insp-bind-tag.write {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+.insp-bind-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.insp-bind-remove:hover {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+.insp-bind-jump {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.insp-bind-jump b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-bind-jump .ico {
+  color: var(--text-muted);
+  flex: none;
+}
+.insp-bind-jump:hover b,
+.insp-bind-jump:hover .ico {
+  color: var(--accent);
+}
+.insp-bind-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.insp-bind-params {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+.insp-param-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 0 5px 0 6px;
+  min-width: 0;
+}
+.insp-param-box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.insp-param-box > span {
+  font: 10px var(--font-mono);
+  color: var(--text-muted);
+  max-width: 68%;
+  line-height: 1.05;
+}
+.insp-param-box input,
+.insp-param-box select {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: 11px var(--font-mono);
+  color: var(--text);
+  text-align: right;
+  outline: none;
+}
+.insp-bind-add {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.insp-bind-add select {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 3px 6px;
+  font-size: 12px;
+  background: var(--surface-0);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+/* ---- Live sensors & Part controls (design screen h) ---- */
+.insp-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  font: 11px var(--font-mono);
+  color: var(--live);
+  background: var(--live-wash);
+  flex: none;
+}
+.insp-live-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--live);
+  display: inline-block;
+}
+.insp-live-pill.paused {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+.insp-live-pill.paused i {
+  background: var(--accent);
+}
+.insp-minirow,
+.insp-minirow-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 12px;
+  color: var(--text);
+}
+.insp-minirow-btn {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.insp-minirow-btn:hover {
+  background: var(--surface-hover);
+}
+.insp-minirow-btn .mono {
+  margin-left: auto;
+}
+.insp-sens-val {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 6px 0 8px;
+  font: 13px var(--font-mono);
+  color: var(--text-muted);
+}
+.insp-sens-val strong {
+  font-size: 27px;
+  line-height: 1.1;
+  font-weight: 500;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.insp-sens-extra {
+  margin-left: auto;
+  font: 11px var(--font-mono);
+  color: var(--text-subtle);
+}
+.insp-override {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.insp-override input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+.insp-meter {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.insp-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 80ms linear;
+}
+.insp-color-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--line-strong);
+  margin-left: auto;
+  flex: none;
+}
+.insp-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.insp-swatches .swatch:disabled,
+.insp-swatches input[type="color"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.insp-sensor-stack {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+.insp-compact-sensor {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.insp-compact-sensor:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Native range slider: separate WebKit & Firefox pseudo-element blocks + progress() fallback */
+.insp-range {
+  --slider-track-size: 5px;
+  --slider-thumb-size: 14px;
+  --slider-track-color: var(--surface-3);
+  --slider-fill-color: var(--accent);
+  --slider-thumb-color: var(--accent);
+  --slider-progress: calc(progress(var(--control-value, 0), var(--attr-min, 0), var(--attr-max, 100)) * 100%);
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 24px;
+  margin: 4px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+@supports not (opacity: progress(1, 0, 100)) {
+  .insp-range {
+    --slider-progress: calc((var(--control-value, 0) - var(--attr-min, 0)) / max(0.0001, (var(--attr-max, 100) - var(--attr-min, 0))) * 100%);
+  }
+}
+.insp-range:disabled {
+  --slider-fill-color: var(--text-subtle);
+  --slider-thumb-color: var(--text-subtle);
+  opacity: 0.65;
+  cursor: default;
+}
+.insp-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+.insp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--slider-thumb-color);
+}
+.insp-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: 999px;
+  background: var(--slider-track-color);
+}
+.insp-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: 999px;
+  background: var(--slider-fill-color);
+}
+.insp-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 0;
+  border-radius: 50%;
+  background: var(--slider-thumb-color);
+}
+.insp-range:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---- Pins section ---- */
+.insp-pin-list {
+  display: grid;
+  gap: 2px;
+}
+.insp-pin-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.insp-remove-btn {
+  margin-top: 12px;
+}
+
+/* ---- History timeline (design screen k) ---- */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 12px 10px;
+  display: block;
+}
+.timeline li {
+  position: relative;
+  padding: 2px 0;
+}
+.timeline li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 23px;
+  top: 38px;
+  bottom: -10px;
+  border-left: 1px solid var(--line-strong);
+  pointer-events: none;
+}
+.timeline .step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.timeline .step:hover {
+  background: var(--surface-hover);
+}
+.timeline .history-marker {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-muted);
+  position: relative;
+  z-index: 1;
+}
+.timeline .history-copy {
+  flex: 1;
+  min-width: 0;
+}
+.timeline .history-copy small,
+.timeline .history-copy b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.timeline .history-copy small {
+  font: 10.5px/1.45 var(--font-mono);
+  color: var(--text-muted);
+}
+.timeline .history-copy b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.timeline .present .step,
+.timeline .step.current {
+  background: var(--accent-wash);
+  border-color: var(--accent);
+}
+.timeline .present .history-marker,
+.timeline .step.current .history-marker {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+}
+.timeline .present .history-copy small,
+.timeline .step.current .history-copy small {
+  color: var(--accent);
+}
+.timeline .future .step,
+.timeline .step.future {
+  opacity: 0.65;
+}
+.timeline .future .history-copy b,
+.timeline .step.future .history-copy b {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* ---- Responsive density adjustments (matches design/prototype/style.css) ---- */
+@media (max-height: 810px) {
+  .insp-sec {
+    padding: 11px 10px 11px 14px;
+  }
+  .insp-sec h4 {
+    margin-bottom: 8px;
+  }
+}
+@media (min-width: 1650px) {
+  .insp-sec {
+    padding: 18px 13px 18px 18px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splitter,
+  .insp-solid-switch button,
+  .insp-meter > span {
+    transition: none;
+  }
+}
+
+/* [Diubah oleh Codex - 2026-11-29] Petunjuk ringkas pada properti material dan conveyor. */
+.insp-field-hint { display: block; margin-top: 2px; color: var(--text-muted); font-size: 10px; line-height: 1.35; }

@@ -1,0 +1,17 @@
+# [Diubah oleh Gemini - 2026-11-29] Fixture OBJ kotak 2x2x2 menggunakan quad dan indeks negatif
+o unit_quad_box
+v -1 -1 0
+v 1 -1 0
+v 1 1 0
+v -1 1 0
+v -1 -1 2
+v 1 -1 2
+v 1 1 2
+v -1 1 2
+# Face bawah & atas dengan quad + indeks relatif
+f 1 4 3 2
+f 5 6 7 8
+f 1 2 6 5
+f 2 3 7 6
+f 3 4 8 7
+f -5 -8 -4 -1

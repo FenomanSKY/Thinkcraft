@@ -1,0 +1,1 @@
+window.PRODUCT = Object.freeze({ name: "Rakit Studio" });

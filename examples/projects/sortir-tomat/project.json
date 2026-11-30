@@ -1,0 +1,219 @@
+{
+  "format": "rakit-project",
+  "version": 1,
+  "name": "Sortir Tomat",
+  "description": "Conveyor, servo diverter, colour sensor and load cell.",
+  "board": "arduino:avr:uno",
+  "sketch": "sketch.ino",
+  "scene": "scene.json",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "arduino-uno",
+      "pins": {},
+      "props": {}
+    },
+    {
+      "id": "servo1",
+      "kind": "servo",
+      "pins": {
+        "signal": "D9",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "initialAngle": 90,
+        "minPulseUs": 544,
+        "maxPulseUs": 2400
+      }
+    },
+    {
+      "id": "color1",
+      "kind": "tcs3200",
+      "pins": {
+        "s0": "D4",
+        "s1": "D5",
+        "s2": "D6",
+        "s3": "D7",
+        "out": "D8",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "distanceMm": 16,
+        "referenceDistanceMm": 16,
+        "fullScaleFreqHz": 50000
+      }
+    },
+    {
+      "id": "scale1",
+      "kind": "hx711-load-cell",
+      "pins": {
+        "dout": "D2",
+        "sck": "D3",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "massGrams": 0,
+        "scaleCountsPerGram": 420,
+        "offsetCounts": 0,
+        "sampleRateHz": 10,
+        "noiseGrams": 0
+      }
+    },
+    {
+      "id": "stopper1",
+      "kind": "solenoid-mosfet",
+      "pins": {
+        "gate": "D10",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "pullInMs": 20,
+        "releaseMs": 20
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "scale1.dout",
+      "to": "uno.D2",
+      "color": "#2dd4bf"
+    },
+    {
+      "from": "scale1.sck",
+      "to": "uno.D3",
+      "color": "#38bdf8"
+    },
+    {
+      "from": "color1.s0",
+      "to": "uno.D4",
+      "color": "#a78bfa"
+    },
+    {
+      "from": "color1.s1",
+      "to": "uno.D5",
+      "color": "#c084fc"
+    },
+    {
+      "from": "color1.s2",
+      "to": "uno.D6",
+      "color": "#60a5fa"
+    },
+    {
+      "from": "color1.s3",
+      "to": "uno.D7",
+      "color": "#34d399"
+    },
+    {
+      "from": "color1.out",
+      "to": "uno.D8",
+      "color": "#facc15"
+    },
+    {
+      "from": "servo1.signal",
+      "to": "uno.D9",
+      "color": "#fb923c"
+    },
+    {
+      "from": "stopper1.gate",
+      "to": "uno.D10",
+      "color": "#f87171"
+    },
+    {
+      "from": "servo1.vcc",
+      "to": "uno.5V",
+      "color": "#ef4444"
+    },
+    {
+      "from": "servo1.gnd",
+      "to": "uno.GND",
+      "color": "#1f2937"
+    },
+    {
+      "from": "color1.vcc",
+      "to": "uno.5V",
+      "color": "#ef4444"
+    },
+    {
+      "from": "color1.gnd",
+      "to": "uno.GND",
+      "color": "#1f2937"
+    },
+    {
+      "from": "scale1.vcc",
+      "to": "uno.5V",
+      "color": "#ef4444"
+    },
+    {
+      "from": "scale1.gnd",
+      "to": "uno.GND",
+      "color": "#1f2937"
+    },
+    {
+      "from": "stopper1.gnd",
+      "to": "uno.GND",
+      "color": "#1f2937"
+    }
+  ],
+  "bindings": [
+    {
+      "partId": "servo1",
+      "objectId": "diverter_arm",
+      "mapping": "angle:rotateZ",
+      "params": {
+        "scale": 0.5,
+        "offset": -45
+      }
+    },
+    {
+      "partId": "stopper1",
+      "objectId": "stopper_gate",
+      "mapping": "energized:offsetZ",
+      "params": {
+        "scale": -26
+      }
+    },
+    {
+      "partId": "stopper1",
+      "objectId": "led_status",
+      "mapping": "energized:glow",
+      "params": {
+        "on": 1.6
+      }
+    },
+    {
+      "partId": "scale1",
+      "objectId": "weigh_plate",
+      "mapping": "sensor:massGrams"
+    },
+    {
+      "partId": "color1",
+      "objectId": "color_zone",
+      "mapping": "sensor:rgb"
+    }
+  ],
+  "layout": {
+    "color1": {
+      "x": 410,
+      "y": 16
+    },
+    "scale1": {
+      "x": 610,
+      "y": 16
+    },
+    "servo1": {
+      "x": 410,
+      "y": 246
+    },
+    "stopper1": {
+      "x": 610,
+      "y": 186
+    }
+  }
+}

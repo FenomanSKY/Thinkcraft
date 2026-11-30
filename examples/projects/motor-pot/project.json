@@ -1,0 +1,86 @@
+{
+  "$comment": "// [Diubah oleh Codex - 2026-11-29] Templat parts.",
+  "format": "rakit-project",
+  "version": 1,
+  "name": "Motor speed with potentiometer",
+  "description": "A potentiometer sets the PWM speed of a DC motor.",
+  "board": "arduino:avr:uno",
+  "sketch": "sketch.ino",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "arduino-uno",
+      "pins": {},
+      "props": {}
+    },
+    {
+      "id": "motor1",
+      "kind": "dc-motor",
+      "pins": {
+        "en": "D9",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "maxRpm": 300,
+        "inertiaMs": 25
+      }
+    },
+    {
+      "id": "pot1",
+      "kind": "potentiometer",
+      "pins": {
+        "wiper": "A0",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "position": 0.5
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "uno.D9",
+      "to": "motor1.en"
+    },
+    {
+      "from": "uno.5V",
+      "to": "motor1.vcc"
+    },
+    {
+      "from": "uno.GND",
+      "to": "motor1.gnd"
+    },
+    {
+      "from": "uno.A0",
+      "to": "pot1.wiper"
+    },
+    {
+      "from": "uno.5V",
+      "to": "pot1.vcc"
+    },
+    {
+      "from": "uno.GND",
+      "to": "pot1.gnd"
+    }
+  ],
+  "scene": "scene.json",
+  "bindings": [
+    {
+      "partId": "motor1",
+      "objectId": "rotor",
+      "mapping": "angle:rotateZ"
+    }
+  ],
+  "layout": {
+    "motor1": {
+      "x": 390,
+      "y": 48
+    },
+    "pot1": {
+      "x": 390,
+      "y": 194
+    }
+  }
+}

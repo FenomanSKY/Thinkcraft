@@ -1,0 +1,395 @@
+<!-- [Diubah oleh Gemini - 2026-11-29] Demo interaktif @rakit/world3d memuat contoh Sortir Tomat dan kontrol uji API -->
+<!doctype html>
+<html lang="id" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23efc376'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='18' fill='%23292219'%3ER%3C/text%3E%3C/svg%3E" />
+    <title>Rakit Studio · @rakit/world3d Demo</title>
+    <style>
+      /* [Diubah oleh Gemini - 2026-11-29] Token warna dari design/tokens.css untuk tema gelap & terang */
+      :root {
+        --font-ui: 'Segoe UI', system-ui, sans-serif;
+        --font-display: Bahnschrift, 'Segoe UI', system-ui, sans-serif;
+        --font-mono: Consolas, 'Courier New', monospace;
+        --radius-control: 5px;
+      }
+      :root, [data-theme="dark"] {
+        --surface-0: #131919;
+        --surface-1: #1b2323;
+        --surface-2: #222c2b;
+        --surface-3: #2c3735;
+        --surface-hover: #364440;
+        --canvas: #202a28;
+        --text: #f0f2e9;
+        --text-muted: #b1beb6;
+        --text-subtle: #a2b1a9;
+        --line: #35413d;
+        --line-strong: #52635b;
+        --accent: #efc376;
+        --accent-ink: #292219;
+        --accent-wash: #41392b;
+        --live: #99d9b1;
+        --live-wash: #233e30;
+        --info: #8fcecc;
+        --danger: #ffab98;
+        --danger-wash: #482e29;
+        --focus: #f5cf85;
+        --wire-red: #eb7d65;
+        --grid: #41514a;
+      }
+      [data-theme="light"] {
+        --surface-0: #e8ebe5;
+        --surface-1: #f8f9f4;
+        --surface-2: #eef1ea;
+        --surface-3: #e0e6dd;
+        --surface-hover: #d5dfd3;
+        --canvas: #e4eae1;
+        --text: #202a25;
+        --text-muted: #4d5c52;
+        --text-subtle: #546157;
+        --line: #c7d0c4;
+        --line-strong: #89988b;
+        --accent: #795312;
+        --accent-ink: #fff9ec;
+        --accent-wash: #f4e6c6;
+        --live: #286142;
+        --live-wash: #d9eadb;
+        --info: #296664;
+        --danger: #a13525;
+        --danger-wash: #f8e1da;
+        --focus: #785300;
+        --wire-red: #a84637;
+        --grid: #c7d2c3;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        width: 100%;
+        background: var(--surface-0);
+        color: var(--text);
+        font: 12.5px/1.4 var(--font-ui);
+        overflow: hidden;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: 1fr 296px;
+        grid-template-rows: 46px 1fr;
+        height: 100vh;
+        width: 100vw;
+      }
+      .topbar {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        background: var(--surface-1);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: 600 16px var(--font-display);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .brand-mark {
+        width: 24px;
+        height: 24px;
+        border-radius: 5px;
+        background: var(--accent);
+        color: var(--accent-ink);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        font-family: var(--font-display);
+      }
+      .spacer { flex: 1; }
+      .seg {
+        display: inline-flex;
+        padding: 2px;
+        gap: 2px;
+        background: var(--surface-0);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+      }
+      button, select, input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        appearance: none;
+        border: 1px solid var(--line-strong);
+        background: var(--surface-2);
+        border-radius: var(--radius-control);
+        padding: 4px 9px;
+        cursor: pointer;
+        font-size: 11.5px;
+        transition: background 100ms, border-color 100ms;
+      }
+      button:hover:not(:disabled) {
+        background: var(--surface-hover);
+        border-color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      button.active {
+        background: var(--accent-wash);
+        color: var(--accent);
+        border-color: var(--accent);
+      }
+      button.primary {
+        background: var(--accent);
+        color: var(--accent-ink);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      .seg button {
+        border: 0;
+        background: transparent;
+        padding: 3px 9px;
+      }
+      .seg button.active {
+        background: var(--surface-3);
+        color: var(--accent);
+      }
+      .viewport-wrap {
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+      }
+      #viewport {
+        width: 100%;
+        height: 100%;
+      }
+      .panel {
+        background: var(--surface-1);
+        border-left: 1px solid var(--line);
+        overflow-y: auto;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .sec {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 11px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .sec:last-child { border-bottom: 0; }
+      .sec h3 {
+        margin: 0;
+        font: 600 12px var(--font-display);
+        color: var(--text-muted);
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      select, .row > input[type="number"] {
+        background: var(--surface-0);
+        color: var(--text);
+        border: 1px solid var(--line-strong);
+        border-radius: 4px;
+        padding: 3px 6px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+      }
+      .dims {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 5px;
+      }
+      .dims label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--surface-0);
+        border: 1px solid var(--line-strong);
+        border-radius: 4px;
+        padding: 2px 5px;
+        font: 11px var(--font-mono);
+        color: var(--text-muted);
+      }
+      .dims input {
+        width: 100%;
+        border: 0;
+        background: transparent;
+        outline: 0;
+        font: 11px var(--font-mono);
+        color: var(--text);
+      }
+      .meta-box {
+        font: 11px/1.5 var(--font-mono);
+        color: var(--text-muted);
+        background: var(--surface-0);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 6px 8px;
+      }
+      .meta-box b { color: var(--accent); }
+      .obj-list {
+        max-height: 116px;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+      .obj-item {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        text-align: left;
+        padding: 4px 7px;
+        font-size: 11px;
+      }
+      .obj-item small {
+        font-family: var(--font-mono);
+        color: var(--text-subtle);
+      }
+      .status-line {
+        font: 11px var(--font-mono);
+        color: var(--live);
+        min-height: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark">R</span>
+          <span>Rakit Studio · @rakit/world3d</span>
+        </div>
+        <div class="seg" role="group" aria-label="Mode viewport">
+          <button id="btn-mode-world" class="active" type="button">World</button>
+          <button id="btn-mode-design" type="button">Design</button>
+        </div>
+        <div class="seg" role="group" aria-label="Kamera">
+          <button id="btn-cam-orbit" class="active" type="button">Orbit</button>
+          <button id="btn-cam-fly" type="button">Fly</button>
+        </div>
+        <button id="btn-proj" type="button">Perspective</button>
+        <button id="btn-fit-sel" type="button">Fit sel</button>
+        <button id="btn-fit-all" type="button">Fit all</button>
+        <div class="spacer"></div>
+        <button id="btn-undo" type="button" disabled>Undo</button>
+        <button id="btn-redo" type="button" disabled>Redo</button>
+        <button id="btn-theme" type="button">Light theme</button>
+      </header>
+
+      <main class="viewport-wrap">
+        <div id="viewport" aria-label="Viewport 3D"></div>
+      </main>
+
+      <aside class="panel">
+        <section class="sec">
+          <h3>Scene & Presets</h3>
+          <div class="row">
+            <button id="btn-preset-tomato" type="button" class="primary">Sortir Tomat</button>
+            <button id="btn-preset-design" type="button">Design Bracket</button>
+            <button id="btn-clear" type="button">Clear</button>
+          </div>
+          <div class="meta-box" id="scene-stats">Objects: 0 · Selected: 0 · History: 0</div>
+          <div class="obj-list" id="object-list"></div>
+        </section>
+
+        <section class="sec">
+          <h3>Tambah Bentuk</h3>
+          <div class="row">
+            <select id="sel-shape" aria-label="Jenis bentuk">
+              <option value="box">Box</option>
+              <option value="cylinder">Cylinder</option>
+              <option value="sphere">Sphere</option>
+              <option value="cone">Cone</option>
+              <option value="pyramid">Pyramid</option>
+              <option value="torus">Torus</option>
+              <option value="tube">Tube</option>
+              <option value="prism">Prism</option>
+              <option value="wedge">Wedge</option>
+              <option value="text">3D text</option>
+              <option value="roller">Roller</option>
+              <option value="perforated-plate">Perforated plate</option>
+              <option value="l-bracket">L bracket</option>
+              <option value="gear">Gear</option>
+            </select>
+            <button id="btn-add-shape" type="button">Add</button>
+            <button id="btn-add-box" type="button">+ Box</button>
+            <button id="btn-add-hole-cyl" type="button">+ Hole Cyl</button>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h3>Operasi Solid / Hole & CAD</h3>
+          <div class="row">
+            <button id="btn-role-solid" type="button">Solid</button>
+            <button id="btn-role-hole" type="button">Hole</button>
+            <button id="btn-group" type="button">Group</button>
+            <button id="btn-ungroup" type="button">Ungroup</button>
+          </div>
+          <div class="row">
+            <button id="btn-dup" type="button">Duplicate</button>
+            <button id="btn-mirror" type="button">Mirror X</button>
+            <button id="btn-align" type="button">Align X</button>
+            <button id="btn-array" type="button">Array ×3</button>
+            <button id="btn-remove" type="button">Delete</button>
+          </div>
+          <div class="row">
+            <label>Snap
+              <select id="sel-snap">
+                <option value="0.5">0.5 mm</option>
+                <option value="1" selected>1 mm</option>
+                <option value="2">2 mm</option>
+                <option value="5">5 mm</option>
+                <option value="10">10 mm</option>
+              </select>
+            </label>
+            <button id="btn-tool-select" type="button">Select</button>
+            <button id="btn-tool-move" type="button" class="active">Move</button>
+            <button id="btn-tool-rotate" type="button">Rotate</button>
+          </div>
+          <div class="dims">
+            <label>L<input id="inp-l" type="number" min="1" step="1" value="24" /></label>
+            <label>W<input id="inp-w" type="number" min="1" step="1" value="24" /></label>
+            <label>H<input id="inp-h" type="number" min="1" step="1" value="24" /></label>
+          </div>
+          <button id="btn-apply-dims" type="button">Apply Dimensions (mm)</button>
+        </section>
+
+        <section class="sec">
+          <h3>Simulasi Runtime (Tanpa Command)</h3>
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>Servo Angle: <b id="servo-deg-val">0°</b></span>
+            <input id="rng-servo" type="range" min="0" max="180" value="0" style="flex:1;" />
+          </label>
+          <div class="row">
+            <button id="btn-led-toggle" type="button">Toggle LED Glow</button>
+            <button id="btn-rt-clear" type="button">Reset Sim State</button>
+          </div>
+        </section>
+
+        <section class="sec">
+          <h3>Impor / Ekspor (mm)</h3>
+          <div class="row">
+            <button id="btn-import-stl" type="button">Import Sample STL</button>
+            <button id="btn-import-obj" type="button">Import Sample OBJ</button>
+            <button id="btn-export-stl" type="button">Export STL</button>
+            <button id="btn-export-obj" type="button">Export OBJ</button>
+          </div>
+          <div class="status-line" id="status-line">Ready.</div>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

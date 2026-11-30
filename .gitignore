@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.rakit/
+apps/web/e2e/out/
+_bak*/
+*.log
+.env
+.env.*
+tmp/
+
+# [Diubah oleh Codex - 2026-11-29] Output build desktop lokal.
+/apps/desktop/out/
+/Thinkcraft/
+/Thinkcraft Setup *.exe
+/apps/desktop/dist/
+
+# [Diubah oleh Claude - 2026-11-30] Test screenshots and internal agent notes stay local.
+packages/*/test/out/
+qa/

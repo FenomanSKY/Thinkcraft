@@ -1,0 +1,1106 @@
+{
+  "format": "rakit-scene",
+  "_comment": "// [Diubah oleh Codex - 2026-11-29] Loop conveyor dan material fisik. Dibuat oleh export-template-scene.ts.",
+  "version": 1,
+  "units": "mm",
+  "upAxis": "Z",
+  "gridSnapMm": 1,
+  "objects": [
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          80,
+          0,
+          -4
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        540,
+        340,
+        4
+      ],
+      "segments": 24,
+      "color": "#55615c",
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 5,
+        "friction": 0.7
+      },
+      "id": "floor",
+      "name": "Base plate",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -70,
+          0,
+          23
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        230,
+        74,
+        8
+      ],
+      "segments": 24,
+      "color": "#6d7d77",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "conveyor_bed",
+      "name": "Conveyor frame",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -30,
+          -39,
+          32
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        310,
+        6,
+        24
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "rail_front",
+      "name": "Front rail",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -30,
+          39,
+          32
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        310,
+        6,
+        24
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "rail_back",
+      "name": "Back rail",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -202,
+          0,
+          24
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        6,
+        84,
+        40
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "end_plate",
+      "name": "Conveyor end plate",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -170,
+          -32,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        12,
+        12,
+        32
+      ],
+      "segments": 24,
+      "color": "#8aa094",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "leg_fl",
+      "name": "Leg FL",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          30,
+          -32,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        12,
+        12,
+        32
+      ],
+      "segments": 24,
+      "color": "#8aa094",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "leg_fr",
+      "name": "Leg FR",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -170,
+          32,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        12,
+        12,
+        32
+      ],
+      "segments": 24,
+      "color": "#8aa094",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "leg_bl",
+      "name": "Leg BL",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          30,
+          32,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        12,
+        12,
+        32
+      ],
+      "segments": 24,
+      "color": "#8aa094",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "leg_br",
+      "name": "Leg BR",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -67.5,
+          0,
+          32
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        251,
+        66,
+        18
+      ],
+      "segments": 24,
+      "color": "#333936",
+      "material": "rubber",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5,
+        "massLocked": false
+      },
+      "id": "conveyor_belt",
+      "name": "Belt conveyor",
+      "shape": "conveyor",
+      "params": {
+        "rollerDiameterMm": 14,
+        "idlers": 4,
+        "thicknessMm": 2,
+        "tensionN": 80,
+        "speedMmS": 30,
+        "direction": 1
+      }
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          61.5,
+          0,
+          42.9
+        ],
+        "rotationDeg": [
+          0,
+          6,
+          0
+        ]
+      },
+      "dimensions": [
+        25,
+        66,
+        5
+      ],
+      "segments": 24,
+      "color": "#aab7ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.2,
+        "friction": 0.35
+      },
+      "id": "transfer_plate",
+      "name": "Transfer plate",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          0,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        30,
+        14,
+        38
+      ],
+      "segments": 24,
+      "color": "#c9c3b4",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "load_cell",
+      "name": "Load cell",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          0,
+          38.7
+        ],
+        "rotationDeg": [
+          0,
+          6,
+          0
+        ]
+      },
+      "dimensions": [
+        40,
+        66,
+        5
+      ],
+      "segments": 24,
+      "color": "#ced9cf",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.3,
+        "friction": 0.35
+      },
+      "id": "weigh_plate",
+      "name": "Weigh plate",
+      "shape": "box",
+      "meta": {
+        "badge": "03",
+        "sensor": "mass",
+        "note": "// [Diubah oleh Codex - 2026-11-30] Bibir pelat timbang berada di bawah ujung pelat transfer."
+      }
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          -50,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        8,
+        8,
+        118
+      ],
+      "segments": 24,
+      "color": "#8ab0ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "color_pillar_1",
+      "name": "Color pillar front",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          50,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        8,
+        8,
+        118
+      ],
+      "segments": 24,
+      "color": "#8ab0ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "color_pillar_2",
+      "name": "Color pillar back",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          0,
+          110
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        40,
+        108,
+        8
+      ],
+      "segments": 24,
+      "color": "#b4c9bc",
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "color_zone",
+      "name": "Color sensor (TCS3200)",
+      "shape": "box",
+      "meta": {
+        "badge": "02",
+        "sensor": "color"
+      }
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          94,
+          -50,
+          118
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        10,
+        10,
+        10
+      ],
+      "segments": 24,
+      "color": "#6ad19b",
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "led_status",
+      "name": "Status LED",
+      "shape": "sphere"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          118,
+          0,
+          42
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        6,
+        60,
+        24
+      ],
+      "segments": 24,
+      "color": "#d4aa67",
+      "material": "steel",
+      "role": "solid",
+      "physics": {
+        "body": "kinematic",
+        "massKg": 0.05,
+        "friction": 0.02
+      },
+      "id": "stopper_gate",
+      "name": "Stopper gate",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          154,
+          0,
+          20
+        ],
+        "rotationDeg": [
+          0,
+          25,
+          0
+        ]
+      },
+      "dimensions": [
+        76,
+        70,
+        4
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.3,
+        "friction": 0.3
+      },
+      "id": "exit_ramp",
+      "name": "Exit ramp",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          250,
+          0,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        90,
+        6,
+        40
+      ],
+      "segments": 24,
+      "color": "#efc376",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "kinematic",
+        "massKg": 0.15,
+        "friction": 0.2
+      },
+      "id": "diverter_arm",
+      "name": "Diverter arm",
+      "shape": "box",
+      "joint": {
+        "type": "revolute",
+        "axis": "z",
+        "limits": [
+          -90,
+          90
+        ],
+        "pivot": [
+          -45,
+          0,
+          0
+        ]
+      },
+      "meta": {
+        "badge": "01"
+      }
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          205,
+          0,
+          48
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        22,
+        22,
+        16
+      ],
+      "segments": 24,
+      "color": "#c7964d",
+      "material": "plastic",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "servo_housing",
+      "name": "Servo",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          205,
+          -56,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        8,
+        8,
+        70
+      ],
+      "segments": 24,
+      "color": "#8ab0ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "servo_post_1",
+      "name": "Servo post front",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          205,
+          56,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        8,
+        8,
+        70
+      ],
+      "segments": 24,
+      "color": "#8ab0ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "servo_post_2",
+      "name": "Servo post back",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          205,
+          0,
+          64
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        14,
+        120,
+        6
+      ],
+      "segments": 24,
+      "color": "#8ab0ad",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "servo_bridge",
+      "name": "Servo bridge",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          345,
+          0,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        10,
+        340,
+        30
+      ],
+      "segments": 24,
+      "color": "#6d7d77",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "wall_end",
+      "name": "End wall",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          250,
+          165,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        200,
+        10,
+        30
+      ],
+      "segments": 24,
+      "color": "#6d7d77",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "wall_left",
+      "name": "Left wall",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          250,
+          -165,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        200,
+        10,
+        30
+      ],
+      "segments": 24,
+      "color": "#6d7d77",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "wall_right",
+      "name": "Right wall",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          320,
+          55,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        40,
+        4,
+        20
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "lane_divider_1",
+      "name": "Lane divider +Y",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          320,
+          -55,
+          0
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        40,
+        4,
+        20
+      ],
+      "segments": 24,
+      "color": "#9db7a2",
+      "material": "aluminium",
+      "role": "solid",
+      "physics": {
+        "body": "static",
+        "massKg": 0.5,
+        "friction": 0.5
+      },
+      "id": "lane_divider_2",
+      "name": "Lane divider −Y",
+      "shape": "box"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -10,
+          0,
+          51
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        30,
+        30,
+        30
+      ],
+      "segments": 24,
+      "color": "#d63a2f",
+      "material": "tomato",
+      "role": "solid",
+      "physics": {
+        "body": "dynamic",
+        "massKg": 0.12,
+        "friction": 0.6,
+        "massLocked": true,
+        "restitution": 0.05
+      },
+      "id": "tomato_1",
+      "name": "Tomato 1 (ripe)",
+      "shape": "sphere"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -95,
+          0,
+          51
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        26,
+        26,
+        26
+      ],
+      "segments": 24,
+      "color": "#e0883c",
+      "material": "tomato",
+      "role": "solid",
+      "physics": {
+        "body": "dynamic",
+        "massKg": 0.07,
+        "friction": 0.6,
+        "massLocked": true,
+        "restitution": 0.05
+      },
+      "id": "tomato_2",
+      "name": "Tomato 2 (turning)",
+      "shape": "sphere"
+    },
+    {
+      "kind": "shape",
+      "parentId": null,
+      "transform": {
+        "position": [
+          -180,
+          0,
+          51
+        ],
+        "rotationDeg": [
+          0,
+          0,
+          0
+        ]
+      },
+      "dimensions": [
+        31,
+        31,
+        31
+      ],
+      "segments": 24,
+      "color": "#6fae4f",
+      "material": "tomato",
+      "role": "solid",
+      "physics": {
+        "body": "dynamic",
+        "massKg": 0.13,
+        "friction": 0.6,
+        "massLocked": true,
+        "restitution": 0.05
+      },
+      "id": "tomato_3",
+      "name": "Tomato 3 (unripe)",
+      "shape": "sphere"
+    }
+  ]
+}

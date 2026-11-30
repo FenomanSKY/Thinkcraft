@@ -1,0 +1,130 @@
+{
+  "$comment": "// [Diubah oleh Codex - 2026-11-29] Templat TMP36, LCD I2C, dan indikator RGB.",
+  "format": "rakit-project",
+  "version": 1,
+  "name": "LCD thermometer",
+  "description": "TMP36 temperature on an I²C LCD, with an RGB LED colour indicator.",
+  "board": "arduino:avr:uno",
+  "sketch": "sketch.ino",
+  "scene": "scene.json",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "arduino-uno",
+      "pins": {},
+      "props": {}
+    },
+    {
+      "id": "lcd1",
+      "kind": "lcd-i2c",
+      "pins": {
+        "sda": "A4",
+        "scl": "A5",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "address": "0x27",
+        "cols": 16,
+        "rows": 2
+      }
+    },
+    {
+      "id": "tmp1",
+      "kind": "tmp36",
+      "pins": {
+        "analog": "A0",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "temperatureC": 25
+      }
+    },
+    {
+      "id": "rgb1",
+      "kind": "rgb-led",
+      "pins": {
+        "r": "D9",
+        "g": "D10",
+        "b": "D11",
+        "common": "GND"
+      },
+      "props": {
+        "commonAnode": false
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "partId": "rgb1",
+      "objectId": "indicator",
+      "mapping": "hex:color"
+    },
+    {
+      "partId": "rgb1",
+      "objectId": "indicator",
+      "mapping": "brightness:glow"
+    }
+  ],
+  "layout": {
+    "lcd1": {
+      "x": 392,
+      "y": 45
+    },
+    "tmp1": {
+      "x": 377,
+      "y": 192
+    },
+    "rgb1": {
+      "x": 377,
+      "y": 311
+    }
+  },
+  "wires": [
+    {
+      "from": "lcd1.sda",
+      "to": "uno.A4"
+    },
+    {
+      "from": "lcd1.scl",
+      "to": "uno.A5"
+    },
+    {
+      "from": "lcd1.vcc",
+      "to": "uno.5V"
+    },
+    {
+      "from": "lcd1.gnd",
+      "to": "uno.GND"
+    },
+    {
+      "from": "tmp1.analog",
+      "to": "uno.A0"
+    },
+    {
+      "from": "tmp1.vcc",
+      "to": "uno.5V"
+    },
+    {
+      "from": "tmp1.gnd",
+      "to": "uno.GND"
+    },
+    {
+      "from": "rgb1.r",
+      "to": "uno.D9"
+    },
+    {
+      "from": "rgb1.g",
+      "to": "uno.D10"
+    },
+    {
+      "from": "rgb1.b",
+      "to": "uno.D11"
+    },
+    {
+      "from": "rgb1.common",
+      "to": "uno.GND"
+    }
+  ]
+}

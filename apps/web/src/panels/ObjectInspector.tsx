@@ -1,0 +1,829 @@
+// [Diubah oleh Codex - 2026-11-30] Sediakan checkbox Magnet, pilihan sumbu, parameter, dan petunjuk sensor.
+// [Diubah oleh Codex - 2026-11-29] Kartu Material dan Conveyor dengan unit, petunjuk, dan satu undo per edit
+// [Diubah oleh Codex - 2026-11-29] Inspector menampilkan ukuran efektif dan menonaktifkan edit selama simulasi.
+import { useEffect, useState } from "react";
+import { bindingFitsObject, type PartInstance } from "@rakit/shared";
+import { beltAxialStiffness, conveyorLayout, MATERIAL_CATALOG, MATERIAL_KINDS, objectMassKg, resolveMaterial, isMagnet,
+  type MaterialKind, type ObjectRole, type PhysicsBodyType, type PhysicsSpec, type SceneObject, type Vec3,
+} from "@rakit/world3d";
+import { partDef, partPins } from "../circuit/catalog";
+import { Icon, PartThumb, type IconName } from "../components/Icon";
+import { useStudio, type Binding } from "../store/store";
+import { bindingOption, bindingOptions, editableParams } from "../world/bindingCatalog";
+
+/** Stable empty list: a fresh [] in a store selector would re-render forever. */
+const NO_BINDINGS: never[] = [];
+
+const BODIES: { id: PhysicsBodyType; label: string; title: string }[] = [
+  { id: "static", label: "Static", title: "Static (fixed in space)" },
+  { id: "kinematic", label: "Kinematic", title: "Kinematic (moved by a binding)" },
+  { id: "dynamic", label: "Dynamic", title: "Dynamic (falls, rolls with physics)" },
+];
+
+function cap(s: string): string {
+  return s ? s[0]!.toUpperCase() + s.slice(1) : s;
+}
+
+function formatKind(obj: SceneObject): string {
+  const raw = obj.kind === "shape" ? obj.shape : obj.kind;
+  return raw
+    .split(/[-_]+/)
+    .map((w) => (w.toLowerCase() === "l" ? "L" : cap(w)))
+    .join(" ");
+}
+
+function primaryPin(part: PartInstance): string | undefined {
+  const pins = partPins(part);
+  for (const p of pins) {
+    if (p.required && part.pins[p.name]) return part.pins[p.name];
+  }
+  for (const p of pins) {
+    if (p.type !== "power" && p.type !== "ground" && part.pins[p.name]) return part.pins[p.name];
+  }
+  return Object.values(part.pins)[0];
+}
+
+function bindingRange(b: Binding): string {
+  if (/^angle:rotate[XYZ]$/.test(b.mapping)) return "0–180°";
+  if (b.mapping === "sensor:massGrams") return "0–500 g";
+  if (b.mapping === "sensor:rgb") return "RGB 0–255";
+  if (b.mapping.startsWith("energized:")) return "On / Off";
+  if (b.mapping === "brightness:glow") return "0–100%";
+  if (b.mapping === "position:rotateZ") return "0–270°";
+  return "";
+}
+
+function InspectorHead({ title = "Inspector", icon = "sliders" }: { title?: string; icon?: IconName }) {
+  const setUi = useStudio((s) => s.setUi);
+  return (
+    <div className="panel-head">
+      <Icon name={icon} />
+      <h2>{title}</h2>
+      <span className="spacer" />
+      <button
+        type="button"
+        className="icon-btn ghost"
+        title="Hide inspector"
+        aria-label="Hide inspector"
+        onClick={() => setUi({ inspectorOpen: false })}
+      >
+        <Icon name="rightpanel" />
+      </button>
+    </div>
+  );
+}
+
+/** Inspector for the objects selected in the 3D world / Design view. Every edit is one undoable step. */
+export function ObjectInspector() {
+  const ids = useStudio((s) => s.worldSelection);
+  const objects = useStudio((s) => s.doc.scene.objects);
+  const selected = ids.map((id) => objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o);
+
+  if (selected.length === 0) {
+    return (
+      <div className="insp-shell">
+        <InspectorHead />
+        <div className="insp-scroll">
+          <div className="insp-sec">
+            <p className="insp-help">The selected object no longer exists.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (selected.length > 1) {
+    return (
+      <div className="insp-shell">
+        <InspectorHead />
+        <div className="insp-scroll">
+          <div className="insp-sec">
+            <div className="insp-obj-head">
+              <span className="insp-obj-tile">
+                <Icon name="layers" size={22} />
+              </span>
+              <div className="insp-obj-meta">
+                <div className="insp-caption">3D selection</div>
+                <h3>{selected.length} objects</h3>
+              </div>
+            </div>
+            <ul className="insp-multi-list">
+              {selected.map((o) => (
+                <li key={o.id}>
+                  <Icon name={o.role === "hole" ? "minus" : "cube"} size={14} />
+                  <span className="insp-multi-name">{o.name}</span>
+                  <span className="muted mono small">{o.id}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="insp-help">Select a single object to edit its size, position and physics.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <SingleObject key={selected[0]!.id} obj={selected[0]!} />;
+}
+
+function SingleObject({ obj }: { obj: SceneObject }) {
+  const update = useStudio((s) => s.updateWorldObject);
+  const editingDisabled = useStudio((s) => s.sim.state === "running" || s.sim.state === "paused");
+  const view = useStudio((s) => s.ui.view);
+  const bindings = useStudio((s) => s.doc.file?.bindings) ?? NO_BINDINGS;
+  const parts = useStudio((s) => s.doc.parts);
+
+  const isDesign = view === "design";
+  const t = obj.transform;
+  const set = (label: string, patch: Parameters<typeof update>[1], key?: string) => {
+    const { sim } = useStudio.getState();
+    if (sim.state === "running" || sim.state === "paused") return;
+    update(obj.id, patch, label, key && `obj-${obj.id}-${key}`);
+  };
+  const vec = (v: Vec3, i: number, x: number): Vec3 => v.map((c, k) => (k === i ? x : c)) as Vec3;
+  const scale: Vec3 = t.scale ?? [1, 1, 1];
+  const size = obj.dimensions.map((v, i) => v * Math.abs(scale[i]!)) as Vec3;
+  const resize = (i: number, value: number) => {
+    const patch = obj.kind === "shape"
+      ? { dimensions: vec(obj.dimensions, i, value / (Math.abs(scale[i]!) || 1)) }
+      : { transform: { scale: vec(scale, i, value / obj.dimensions[i]! * Math.sign(scale[i]! || 1)) } };
+    set(`Resize ${obj.name}`, patch, "size");
+  };
+  const sensor = typeof obj.meta?.sensor === "string" ? obj.meta.sensor : null;
+  const legacyConveyor = obj.meta?.conveyor as { speedMmS?: number; axis?: string } | undefined;
+  const belt = obj.kind === "shape" && obj.shape === "conveyor" ? conveyorLayout(obj.dimensions, obj.params) : null;
+  const material = resolveMaterial(obj);
+  const legacyMaterial = obj.physics.massLocked === undefined;
+  const massG = objectMassKg(obj) * 1000;
+  const setPhysical = (physics: Partial<PhysicsSpec>) => set("Material " + obj.name, { physics });
+
+  const firstBinding = bindings.find((b) => b.objectId === obj.id);
+  const linkedPart = firstBinding ? parts.find((p) => p.id === firstBinding.partId) : undefined;
+  const objTypeLabel = (sensor || bindings.some((b) => b.objectId === obj.id && b.mapping.startsWith("sensor:"))) ? "Sensor zone" : formatKind(obj);
+  const captionText = isDesign
+    ? formatKind(obj)
+    : obj.role === "hole"
+      ? "Scene object · Hole"
+      : "Scene object";
+
+  const renderTile = () => {
+    if (linkedPart && linkedPart.kind !== "arduino-uno") {
+      return <PartThumb kind={linkedPart.kind} size={35} />;
+    }
+    if (sensor === "mass") return <PartThumb kind="hx711-load-cell" size={35} />;
+    if (sensor === "color") return <PartThumb kind="tcs3200" size={35} />;
+    if (belt || legacyConveyor) return <Icon name="motor" size={22} />;
+    if (obj.kind === "group") return <Icon name="layers" size={22} />;
+    return <Icon name="cube" size={22} />;
+  };
+
+  const roleSwitch = (compact = false) => (
+    <div className={compact ? "insp-solid-switch mini" : "insp-solid-switch"} role="radiogroup" aria-label="Role">
+      <button
+        type="button"
+        role="radio"
+        aria-checked={obj.role === "solid"}
+        className={obj.role === "solid" ? "picked" : ""}
+        onClick={() => obj.role !== "solid" && set(`Make ${obj.name} solid`, { role: "solid" as ObjectRole })}
+      >
+        <Icon name="cube" size={14} />
+        <span>Solid</span>
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={obj.role === "hole"}
+        className={obj.role === "hole" ? "picked hole-opt" : "hole-opt"}
+        onClick={() => obj.role !== "hole" && set(`Make ${obj.name} hole`, { role: "hole" as ObjectRole })}
+      >
+        <span className="hole-hatch" aria-hidden="true" />
+        <span>Hole</span>
+      </button>
+    </div>
+  );
+
+  const transformSection = (
+    <section className="insp-sec">
+      <h4>
+        <Icon name={isDesign ? "ruler" : "move"} size={14} />
+        <span>{isDesign ? "Geometry" : "Transform"}</span>
+      </h4>
+
+      {isDesign && !belt && (
+        <>
+          <div className="insp-axis-head">
+            <span>Dimensions</span>
+            <small>mm</small>
+          </div>
+          <div className="insp-axes">
+            {(["L", "W", "H"] as const).map((a, i) => (
+              <AxisNumField
+                disabled={obj.locked}
+                key={a}
+                axisIndex={i}
+                short={a}
+                label={`Size ${a}`}
+                value={size[i]!}
+                min={0.1}
+                onCommit={(x) => resize(i, x)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="insp-axis-head">
+        <span>Position</span>
+        <small>mm</small>
+      </div>
+      <div className="insp-axes">
+        {(["X", "Y", "Z"] as const).map((a, i) => (
+          <AxisNumField
+            disabled={obj.locked}
+            key={a}
+            axisIndex={i}
+            short={a}
+            label={`Position ${a}`}
+            value={t.position[i]!}
+            onCommit={(x) => set(`Move ${obj.name}`, { transform: { position: vec(t.position, i, x) } }, "pos")}
+          />
+        ))}
+      </div>
+
+      <div className="insp-axis-head">
+        <span>Rotation</span>
+        <small>°</small>
+      </div>
+      <div className="insp-axes">
+        {(["X", "Y", "Z"] as const).map((a, i) => (
+          <AxisNumField
+            disabled={obj.locked}
+            key={a}
+            axisIndex={i}
+            short={a}
+            label={`Rotation ${a}`}
+            value={t.rotationDeg[i]!}
+            onCommit={(x) => set(`Rotate ${obj.name}`, { transform: { rotationDeg: vec(t.rotationDeg, i, x) } }, "rot")}
+          />
+        ))}
+      </div>
+
+      {!isDesign && !belt && (
+        <>
+          <div className="insp-axis-head">
+            <span>Size</span>
+            <small>mm</small>
+          </div>
+          <div className="insp-axes">
+            {(["L", "W", "H"] as const).map((a, i) => (
+              <AxisNumField
+                disabled={obj.locked}
+                key={a}
+                axisIndex={i}
+                short={a}
+                label={`Size ${a}`}
+                value={size[i]!}
+                min={0.1}
+                onCommit={(x) => resize(i, x)}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+
+  const surfaceSection = (
+    <section className="insp-sec">
+      <h4>
+        <Icon name="layers" size={14} />
+        <span>Surface</span>
+      </h4>
+      <label className="insp-field">
+        <span>Color</span>
+        <input
+          type="color"
+          className="insp-color-bar"
+          aria-label="Object colour"
+          value={obj.color}
+          onChange={(e) => set(`Colour ${obj.name}`, { color: e.target.value }, "color")}
+        />
+      </label>
+      {!isDesign && (
+        <div className="insp-field">
+          <span>Role</span>
+          {roleSwitch(true)}
+        </div>
+      )}
+      <div className="insp-checks">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!obj.hidden}
+            onChange={(e) => set(`${e.target.checked ? "Hide" : "Show"} ${obj.name}`, { hidden: e.target.checked })}
+          />
+          <span>Hidden</span>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!obj.locked}
+            onChange={(e) => set(`${e.target.checked ? "Lock" : "Unlock"} ${obj.name}`, { locked: e.target.checked })}
+          />
+          <span>Locked</span>
+        </label>
+      </div>
+    </section>
+  );
+
+
+  const materialSection = (
+    <section className="insp-sec" aria-label="Material">
+      <h4><Icon name="layers" size={14} /><span>Material</span></h4>
+      <label className="insp-field">
+        <span>{belt ? "Belt material" : "Preset"}</span>
+        <select
+          aria-label="Material"
+          value={obj.material ?? "aluminium"}
+          onChange={(e) => set("Material " + obj.name, {
+            material: e.target.value as MaterialKind,
+            physics: { massLocked: obj.physics.massLocked ?? false },
+          })}
+        >
+          {MATERIAL_KINDS.map((m) => (
+            <option key={m} value={m}>{MATERIAL_CATALOG[m].label}</option>
+          ))}
+        </select>
+      </label>
+      {legacyMaterial ? (
+        <>
+          <p className="insp-help">This object uses legacy mass and friction.</p>
+          <UnitNumField label="Mass" unit="g" value={massG} min={0.1}
+            onCommit={(g) => setPhysical({ massKg: g / 1000 })} />
+          <UnitNumField label="Friction" unit="μ" value={obj.physics.friction} min={0} max={2} step={0.05}
+            onCommit={(friction) => setPhysical({ friction })} />
+          <button type="button" className="btn" onClick={() => setPhysical({ massLocked: false })}>
+            Use physical preset
+          </button>
+        </>
+      ) : (
+        <>
+          <UnitNumField label="Density" unit="kg/m³" value={material.densityKgM3} min={0.001}
+            hint="Mass per volume of the material." onCommit={(densityKgM3) => setPhysical({ densityKgM3 })} />
+          <div className="insp-checks">
+            <label>
+              <input type="checkbox" checked={obj.physics.massLocked} onChange={(e) => setPhysical({
+                massLocked: e.target.checked,
+                ...(e.target.checked ? { massKg: massG / 1000 } : {}),
+              })} />
+              <span>Lock mass</span>
+            </label>
+          </div>
+          {obj.physics.massLocked ? (
+            <UnitNumField label="Mass" unit="g" value={massG} min={0.000001}
+              hint="Mass stays fixed when size or density changes." onCommit={(g) => setPhysical({ massKg: g / 1000 })} />
+          ) : (
+            <div className="insp-kv"><span>Calculated mass</span><b>{fmt(massG)} g</b></div>
+          )}
+          <UnitNumField label="Static friction" unit="μₛ" value={material.staticFriction} min={0} max={10} step={0.01}
+            hint="Grip at rest: how hard it holds before it starts to slip." onCommit={(staticFriction) => setPhysical({ staticFriction })} />
+          <UnitNumField label="Dynamic friction" unit="μᵈ" value={material.dynamicFriction} min={0} max={material.staticFriction} step={0.01}
+            hint="Friction while the surfaces slide." onCommit={(dynamicFriction) => setPhysical({ dynamicFriction })} />
+          <UnitNumField label="Restitution" unit="e" value={material.restitution} min={0} max={1} step={0.01}
+            hint="0 absorbs impacts, 1 bounces back fully." onCommit={(restitution) => setPhysical({ restitution })} />
+          <UnitNumField label="Stiffness" unit="MPa" value={material.stiffnessMPa} min={0.001} step={0.01}
+            hint="Lower is softer and stretches more." onCommit={(stiffnessMPa) => setPhysical({ stiffnessMPa })} />
+          <UnitNumField label="Rolling resistance" unit="Cᵣᵣ" value={material.rollingResistance} min={0} max={1} step={0.001}
+            hint="Higher makes rolling objects slow down sooner." onCommit={(rollingResistance) => setPhysical({ rollingResistance })} />
+        </>
+      )}
+      <div className="insp-checks">
+        <label title="Detectable by reed and Hall switches">
+          <input type="checkbox" checked={isMagnet(obj)} onChange={(e) => setPhysical({ magnet: e.target.checked })} />
+          <span>Magnet</span>
+        </label>
+      </div>
+    </section>
+  );
+
+  const conveyorSection = belt && (
+    <section className="insp-sec" aria-label="Conveyor">
+      <h4><Icon name="motor" size={14} /><span>Conveyor</span></h4>
+      <UnitNumField label="Conveyor length" unit="mm" value={size[0]} min={8 * Math.abs(scale[0])}
+        onCommit={(v) => resize(0, v)} />
+      <UnitNumField label="Belt width" unit="mm" value={size[1]} min={0.1}
+        onCommit={(v) => resize(1, v)} />
+      <UnitNumField label="Roller diameter" unit="mm" value={belt.radius * 2} min={4} max={Math.max(4, belt.length * 0.45)}
+        onCommit={(v) => set("Diameter " + obj.name, { params: { rollerDiameterMm: v } })} />
+      <UnitNumField label="Idler rollers" unit="pcs" value={belt.idlers} min={0} max={24}
+        onCommit={(v) => set("Idler " + obj.name, { params: { idlers: Math.round(v) } })} />
+      <UnitNumField label="Belt thickness" unit="mm" value={belt.thickness} min={0.5} max={belt.radius / 2} step={0.1}
+        onCommit={(v) => set("Belt thickness " + obj.name, { params: { thicknessMm: v } })} />
+      <UnitNumField label="Belt tension" unit="N" value={belt.tensionN} min={1}
+        hint="Low tension adds sag and slip under load."
+        onCommit={(v) => set("Belt tension " + obj.name, { params: { tensionN: v } })} />
+      <div className="insp-kv"><span>Initial stretch (estimate)</span>
+        <b>{fmt(100 * belt.tensionN / beltAxialStiffness(belt, material.stiffnessMPa, scale[1] * scale[2]))}%</b>
+      </div>
+      <UnitNumField label="Belt speed" unit="mm/s" value={belt.speedMmS} min={0} max={10000}
+        onCommit={(v) => set("Belt speed " + obj.name, { params: { speedMmS: v } })} />
+      <label className="insp-field">
+        <span>Belt direction</span>
+        <select value={belt.direction} onChange={(e) => set("Belt direction " + obj.name, { params: { direction: Number(e.target.value) } })}>
+          <option value={1}>+X (local)</option>
+          <option value={-1}>−X (local)</option>
+        </select>
+      </label>
+    </section>
+  );
+
+  const physicsSection = !belt && (
+    <section className="insp-sec">
+      <h4><Icon name="cube" size={14} /><span>Physics</span></h4>
+      <label className="insp-field">
+        <span>Body type</span>
+        <select aria-label="Physics body" value={obj.physics.body}
+          onChange={(e) => set("Physics body " + obj.name, { physics: { body: e.target.value as PhysicsBodyType } })}>
+          {BODIES.map((b) => <option key={b.id} value={b.id} title={b.title}>{b.label}</option>)}
+        </select>
+      </label>
+      {legacyConveyor && (
+        <UnitNumField label="Belt speed" unit="mm/s" value={legacyConveyor.speedMmS ?? 0} min={0} max={500}
+          onCommit={(v) => set("Belt speed " + obj.name, { meta: { ...obj.meta, conveyor: { ...legacyConveyor, speedMmS: v } } }, "belt")} />
+      )}
+    </section>
+  );
+
+  const jointOrSensorSection = (
+    <>
+      {obj.joint && (
+        <section className="insp-sec insp-joints">
+          <h4>
+            <Icon name="rotate" size={14} />
+            <span>Joint</span>
+          </h4>
+          <div className="insp-kv">
+            <span>Joint type</span>
+            <b>{cap(obj.joint.type)}</b>
+          </div>
+          <div className="insp-kv">
+            <span>Rotation axis</span>
+            <b>{Array.isArray(obj.joint.axis) ? obj.joint.axis.join(", ") : String(obj.joint.axis).toUpperCase()}</b>
+          </div>
+          {obj.joint.pivot && (
+            <div className="insp-kv">
+              <span>Pivot</span>
+              <b className="mono">{obj.joint.pivot.join(", ")} mm</b>
+            </div>
+          )}
+        </section>
+      )}
+      {sensor && (
+        <section className="insp-sec insp-joints">
+          <h4>
+            <Icon name="sensor" size={14} />
+            <span>Sensor zone</span>
+          </h4>
+          <div className="insp-kv">
+            <span>Shape</span>
+            <b>{sensor === "color" ? "Box" : "Contact surface"}</b>
+          </div>
+          <div className="insp-kv">
+            <span>Reads</span>
+            <b>{sensor === "color" ? "Surface RGB" : "Contact load"}</b>
+          </div>
+        </section>
+      )}
+    </>
+  );
+
+  return (
+    <div className="insp-shell object-inspector">
+      <InspectorHead />
+      <fieldset className="insp-scroll object-fields" disabled={editingDisabled}>
+        <section className="insp-sec">
+          <div className="insp-obj-head">
+            <span className="insp-obj-tile">{renderTile()}</span>
+            <div className="insp-obj-meta">
+              <div className="insp-caption">{captionText}</div>
+              <TextField label="Name" value={obj.name} onCommit={(v) => set(`Rename ${obj.id}`, { name: v })} heading />
+            </div>
+          </div>
+          {isDesign ? (
+            roleSwitch(false)
+          ) : (
+            <div className="insp-kv">
+              <span>Object type</span>
+              <b>{objTypeLabel}</b>
+            </div>
+          )}
+        </section>
+
+        {isDesign ? (
+          <>
+            {transformSection}
+            {surfaceSection}
+            {conveyorSection}
+            {materialSection}
+            {physicsSection}
+            <BindingsEditor obj={obj} />
+            {jointOrSensorSection}
+          </>
+        ) : (
+          <>
+            {transformSection}
+            {conveyorSection}
+            {materialSection}
+            {physicsSection}
+            <BindingsEditor obj={obj} />
+            {jointOrSensorSection}
+            {surfaceSection}
+          </>
+        )}
+      </fieldset>
+    </div>
+  );
+}
+
+const LOCAL_AXES = [[0, "X"], [1, "Y"], [2, "Z"]] as const;
+const RAY_AXES = [[0, "+X"], [1, "+Y"], [2, "+Z"], [-3, "−X"], [-1, "−Y"], [-2, "−Z"]] as const;
+const PARAM_LABELS: Record<string, string> = {
+  on: "Glow", rangeMm: "Range (mm)", speedMmS: "Speed (mm/s)", thresholdDeg: "Tilt (°)",
+  offsetM: "Altitude offset (m)", degreesPerDetent: "Degrees / detent",
+};
+
+function BindingsEditor({ obj }: { obj: SceneObject }) {
+  const bindings = useStudio((s) => s.doc.file?.bindings) ?? NO_BINDINGS;
+  const parts = useStudio((s) => s.doc.parts);
+  const addBinding = useStudio((s) => s.addBinding);
+  const updateBinding = useStudio((s) => s.updateBinding);
+  const removeBinding = useStudio((s) => s.removeBinding);
+  const setUi = useStudio((s) => s.setUi);
+
+  const belt = obj.kind === "shape" && obj.shape === "conveyor";
+  const optionsFor = (p: PartInstance) => bindingOptions(p.kind).filter((o) => bindingFitsObject(o.mapping, obj));
+  const candidates = parts.filter((p) => optionsFor(p).length > 0);
+  const [partId, setPartId] = useState("");
+  const [mapping, setMapping] = useState("");
+  const part = candidates.find((p) => p.id === partId) ?? candidates[0];
+  const options = part ? optionsFor(part) : [];
+  const option = options.find((o) => o.mapping === mapping) ?? options[0];
+  const mine = bindings.map((b, index) => ({ b, index })).filter(({ b }) => b.objectId === obj.id);
+
+  return (
+    <section className="insp-sec">
+      <h4>
+        <Icon name="link" size={14} />
+        <span>Binding</span>
+      </h4>
+      {mine.length === 0 && (
+        <p className="insp-help">Nothing in the circuit drives or reads this object yet.</p>
+      )}
+      {mine.length > 0 && (
+        <ul className="insp-binding-list">
+          {mine.map(({ b, index }) => {
+            const p = parts.find((x) => x.id === b.partId);
+            const def = p ? partDef(p.kind) : undefined;
+            const pin = p ? primaryPin(p) : undefined;
+            const opt = p && bindingOption(p.kind, b.mapping);
+            const read = b.mapping.startsWith("sensor:");
+            const range = bindingRange(b);
+            const params = editableParams(b.mapping, opt);
+            const headline = `${def?.label ?? b.partId}${pin ? ` · ${pin}` : ""}`;
+            return (
+              <li key={index} className="binding-row insp-binding-card">
+                <div className="insp-bind-top">
+                  <span className="insp-bind-status">
+                    <i className="insp-led" />
+                    Connected
+                  </span>
+                  <span className={`insp-bind-tag ${read ? "read" : "write"}`}>{read ? "Read" : "Actuate"}</span>
+                  <button
+                    type="button"
+                    className="insp-bind-remove"
+                    aria-label={`Remove binding ${b.partId} ${b.mapping}`}
+                    title={`Remove binding ${b.partId} ${b.mapping}`}
+                    onClick={() => removeBinding(index)}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="insp-bind-jump"
+                  title={`Inspect ${b.partId}`}
+                  onClick={() => p && setUi({ selection: p.id, inspect: "part" })}
+                >
+                  <b>{headline}</b>
+                  <Icon name="chevron" size={13} />
+                </button>
+                <small className="insp-bind-sub">
+                  {opt?.label ?? b.mapping}
+                  {range ? ` · ${range}` : ""}
+                </small>
+                {opt?.hint && <p className="insp-help">{opt.hint}</p>}
+                {params.length > 0 && (
+                  <div className="insp-bind-params">
+                    {params.map((key) => {
+                      const value = b.params?.[key] ?? opt?.params?.[key] ?? (key === "scale" ? 1 : 0);
+                      const ariaLabel = [b.partId, b.mapping, key].join(" ");
+                      const onCommit = (v: number) => updateBinding(index, { params: { ...b.params, [key]: v } });
+                      if (key === "axis") {
+                        const axes = opt?.sensor === "distance" || opt?.sensor === "obstacle" ? RAY_AXES : LOCAL_AXES;
+                        return (
+                          <label key={key} className="insp-param-box">
+                            <span aria-hidden="true">Axis</span>
+                            <select aria-label={ariaLabel} value={value} onChange={(e) => onCommit(Number(e.target.value))}>
+                              {axes.map(([axis, label]) => <option key={axis} value={axis}>{label}</option>)}
+                            </select>
+                          </label>
+                        );
+                      }
+                      return <InlineParamField key={key} short={PARAM_LABELS[key] ?? cap(key)}
+                        ariaLabel={ariaLabel} value={value} step={key === "on" || key === "scale" ? 0.1 : 1} onCommit={onCommit} />;
+                    })}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {candidates.length === 0 ? (
+        <p className="insp-help">{belt ? "Add a DC motor or relay to the circuit to drive the belt." : "Add a servo, solenoid, LED or sensor to the circuit to bind it here."}</p>
+      ) : (
+        <div className="insp-bind-add">
+          <select aria-label="Binding part" value={part?.id ?? ""} onChange={(e) => { setPartId(e.target.value); setMapping(""); }}>
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id}>{p.id} ({p.kind})</option>
+            ))}
+          </select>
+          <select aria-label="Binding effect" value={option?.mapping ?? ""} onChange={(e) => setMapping(e.target.value)}>
+            {options.map((o) => (
+              <option key={o.mapping} value={o.mapping}>{o.direction === "read" ? "⟵ " : "⟶ "}{o.label}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="btn wide"
+            disabled={!part || !option}
+            onClick={() =>
+              part &&
+              option &&
+              addBinding(
+                { partId: part.id, objectId: obj.id, mapping: option.mapping, ...(option.params ? { params: { ...option.params } } : {}) },
+                option.sensor === "mass" || option.sensor === "color" ? option.sensor : undefined,
+              )
+            }
+          >
+            + Bind
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Shared commit-on-Enter/blur/spinner number field hook. */
+function useCommittedNumber(value: number, onCommit: (v: number) => void, min?: number, max?: number) {
+  const [text, setText] = useState(fmt(value));
+  useEffect(() => setText(fmt(value)), [value]);
+  const commit = (raw: string) => {
+    const v = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(v)) {
+      setText(fmt(value));
+      return;
+    }
+    const c = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+    if (c !== value) onCommit(c);
+    setText(fmt(c));
+  };
+  return { text, setText, commit };
+}
+
+/** Compact X/Y/Z or L/W/H input with the coloured axis letter inside the field. */
+function AxisNumField(props: {
+  disabled?: boolean;
+  axisIndex: number;
+  short: string;
+  label: string;
+  value: number;
+  onCommit: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  const { text, setText, commit } = useCommittedNumber(props.value, props.onCommit, props.min, props.max);
+  return (
+    <label className={`insp-axis axis-${props.axisIndex}`}>
+      <span aria-hidden="true">{props.short}</span>
+      <input
+        type="number"
+        aria-label={props.label}
+        disabled={props.disabled}
+        value={text}
+        step={props.step ?? 1}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (!(e.nativeEvent as InputEvent).inputType) commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
+          if (e.key === "Escape") setText(fmt(props.value));
+        }}
+      />
+    </label>
+  );
+}
+
+/** Label-left / value+unit-right edge-aligned numeric property row (Mass, Friction, Belt speed). */
+function UnitNumField(props: {
+  label: string;
+  unit: string;
+  hint?: string;
+  value: number;
+  onCommit: (v: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  const { text, setText, commit } = useCommittedNumber(props.value, props.onCommit, props.min, props.max);
+  return (
+    <label className="insp-field">
+      <span>{props.label}{props.hint && <small className="insp-field-hint">{props.hint}</small>}</span>
+      <span className="insp-unit-input">
+        <input
+          type="number"
+          aria-label={props.label}
+          value={text}
+          step={props.step ?? 1}
+          onChange={(e) => {
+            setText(e.target.value);
+            if (!(e.nativeEvent as InputEvent).inputType) commit(e.target.value);
+          }}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
+            if (e.key === "Escape") setText(fmt(props.value));
+          }}
+        />
+        <small>{props.unit}</small>
+      </span>
+    </label>
+  );
+}
+
+/** Compact binding parameter input inside a Connected binding card. */
+function InlineParamField(props: {
+  short: string;
+  ariaLabel: string;
+  value: number;
+  onCommit: (v: number) => void;
+  step?: number;
+}) {
+  const { text, setText, commit } = useCommittedNumber(props.value, props.onCommit);
+  return (
+    <label className="insp-param-box">
+      <span aria-hidden="true">{props.short}</span>
+      <input
+        type="number"
+        aria-label={props.ariaLabel}
+        value={text}
+        step={props.step ?? 1}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (!(e.nativeEvent as InputEvent).inputType) commit(e.target.value);
+        }}
+        onBlur={(e) => commit(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit((e.target as HTMLInputElement).value);
+          if (e.key === "Escape") setText(fmt(props.value));
+        }}
+      />
+    </label>
+  );
+}
+
+function TextField({ label, value, onCommit, heading }: { label: string; value: string; onCommit: (v: string) => void; heading?: boolean }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => (text.trim() && text !== value ? onCommit(text.trim()) : setText(value));
+  return (
+    <input
+      className={heading ? "insp-title-input" : undefined}
+      aria-label={label}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") setText(value);
+      }}
+    />
+  );
+}
+
+function fmt(v: number): string {
+  return String(Math.round(v * 1000) / 1000);
+}

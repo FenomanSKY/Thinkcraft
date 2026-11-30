@@ -1,0 +1,26 @@
+{
+  "name": "rakit-studio",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Local-first Arduino + 3D simulator: circuit, code and physical model in one project.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "desktop": "node scripts/desktop.mjs",
+    "desktop:dev": "node scripts/desktop.mjs --dev",
+    "desktop:stage": "node --import tsx apps/desktop/package-win.mjs --stage-only",
+    "desktop:package": "node --import tsx apps/desktop/package-win.mjs",
+    "desktop:installer": "node --import tsx apps/desktop/package-win.mjs --installer",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

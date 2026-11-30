@@ -1,0 +1,103 @@
+{
+  "$comment": "// [Diubah oleh Codex - 2026-11-29] Templat parts.",
+  "format": "rakit-project",
+  "version": 1,
+  "name": "LCD and DC motor",
+  "description": "I²C LCD status screen and a DC motor driven through an H-bridge.",
+  "board": "arduino:avr:uno",
+  "sketch": "sketch.ino",
+  "parts": [
+    {
+      "id": "uno",
+      "kind": "arduino-uno",
+      "pins": {},
+      "props": {}
+    },
+    {
+      "id": "lcd1",
+      "kind": "lcd-i2c",
+      "pins": {
+        "sda": "A4",
+        "scl": "A5",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "address": "0x27",
+        "cols": 16,
+        "rows": 2
+      }
+    },
+    {
+      "id": "motor1",
+      "kind": "dc-motor",
+      "pins": {
+        "en": "D9",
+        "in1": "D7",
+        "in2": "D8",
+        "vcc": "5V",
+        "gnd": "GND"
+      },
+      "props": {
+        "maxRpm": 300,
+        "inertiaMs": 25
+      }
+    }
+  ],
+  "wires": [
+    {
+      "from": "uno.A4",
+      "to": "lcd1.sda"
+    },
+    {
+      "from": "uno.A5",
+      "to": "lcd1.scl"
+    },
+    {
+      "from": "uno.5V",
+      "to": "lcd1.vcc"
+    },
+    {
+      "from": "uno.GND",
+      "to": "lcd1.gnd"
+    },
+    {
+      "from": "uno.D9",
+      "to": "motor1.en"
+    },
+    {
+      "from": "uno.D7",
+      "to": "motor1.in1"
+    },
+    {
+      "from": "uno.D8",
+      "to": "motor1.in2"
+    },
+    {
+      "from": "uno.5V",
+      "to": "motor1.vcc"
+    },
+    {
+      "from": "uno.GND",
+      "to": "motor1.gnd"
+    }
+  ],
+  "scene": "scene.json",
+  "bindings": [
+    {
+      "partId": "motor1",
+      "objectId": "rotor",
+      "mapping": "angle:rotateZ"
+    }
+  ],
+  "layout": {
+    "lcd1": {
+      "x": 390,
+      "y": 38
+    },
+    "motor1": {
+      "x": 390,
+      "y": 190
+    }
+  }
+}
