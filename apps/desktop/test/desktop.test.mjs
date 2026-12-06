@@ -1,4 +1,5 @@
 // [Diubah oleh Codex - 2026-11-29] Menguji pemulihan geometri, aset build, dan proxy API pada loopback.
+// [Diubah oleh Gemini - 2026-12-06] Tambah uji regresi waitForEndpoint untuk /api/health lambat (cold-start) dan resolusi path absolut preparePackagedEnvironment.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -7,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import test from "node:test";
 import { loadWindowState, resolveWindowBounds, saveWindowState } from "../src/window-state.mjs";
-import { probeHttp, startFallbackStaticProxy } from "../src/server-manager.mjs";
+import { preparePackagedEnvironment } from "../src/arduino-data.mjs";
+import { probeHttp, startFallbackStaticProxy, waitForEndpoint } from "../src/server-manager.mjs";
 
 const testRoot = fileURLToPath(new URL("../../../tmp/orca/", import.meta.url));
 mkdirSync(testRoot, { recursive: true });
@@ -94,6 +96,52 @@ test("fallback static+proxy server serves dist, proxies /api/*, and blocks path 
   } finally {
     await proxy.close();
     await new Promise((r) => apiMock.close(r));
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("waitForEndpoint succeeds when a cold /api/health probe takes longer than 1200ms", async () => {
+  let requests = 0;
+  const slowApi = http.createServer((req, res) => {
+    requests += 1;
+    const timer = setTimeout(() => {
+      if (res.writableEnded || res.destroyed) return;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: "ready", arduinoCli: { found: true } }));
+    }, 1450);
+    req.on("close", () => clearTimeout(timer));
+  });
+  await new Promise((r) => slowApi.listen(0, "127.0.0.1", r));
+  const port = slowApi.address().port;
+
+  try {
+    const res = await waitForEndpoint(
+      `http://127.0.0.1:${port}/api/health`,
+      (r) => r.ok && r.statusCode === 200 && r.body.includes("arduinoCli"),
+      { timeoutMs: 3500, probeTimeoutMs: 3000, label: "slow health" },
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(requests, 1);
+  } finally {
+    await new Promise((r) => slowApi.close(r));
+  }
+});
+
+test("preparePackagedEnvironment resolves relative userData into absolute env paths", async () => {
+  const tmpDir = mkdtempSync(path.join(testRoot, "rakit-arddata-"));
+  const repoDir = path.join(tmpDir, "repo");
+  const seedDir = path.join(repoDir, "arduino");
+  mkdirSync(path.join(seedDir, "data"), { recursive: true });
+  mkdirSync(path.join(seedDir, "user"), { recursive: true });
+  writeFileSync(path.join(seedDir, "manifest.json"), JSON.stringify({ version: "0.0.2" }), "utf8");
+
+  const relUserData = path.relative(process.cwd(), path.join(tmpDir, "profile"));
+  try {
+    const env = await preparePackagedEnvironment(repoDir, relUserData);
+    assert.equal(path.isAbsolute(env.RAKIT_ARDUINO_DIR), true, `expected absolute path, got ${env.RAKIT_ARDUINO_DIR}`);
+    assert.equal(path.isAbsolute(env.ARDUINO_BUILD_CACHE_PATH), true);
+    assert.equal(path.isAbsolute(env.RAKIT_PROJECTS_DIR), true);
+  } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });

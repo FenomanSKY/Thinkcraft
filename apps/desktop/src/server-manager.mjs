@@ -1,4 +1,5 @@
 // [Diubah oleh Codex - 2026-11-29] Mengelola server lokal, build Vite, dan runtime terpaket beserta proses turunannya.
+// [Diubah oleh Gemini - 2026-12-06] Tambah probeTimeoutMs dan timeout cold-start lebih panjang untuk /api/health pada runtime terpaket.
 
 import { spawn, spawnSync } from "node:child_process";
 import { createReadStream, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
@@ -210,7 +211,7 @@ function spawnHiddenNode(args, { cwd, env, label, onLog, embeddedNode = false })
   return { child, getSpawnError: () => spawnError, getTail: () => tail.join("\n") };
 }
 
-async function waitForEndpoint(urlString, predicate, { timeoutMs = 30_000, child, getSpawnError, getTail, label, signal }) {
+export async function waitForEndpoint(urlString, predicate, { timeoutMs = 30_000, probeTimeoutMs = 1500, child, getSpawnError, getTail, label, signal }) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     signal?.throwIfAborted();
@@ -220,7 +221,8 @@ async function waitForEndpoint(urlString, predicate, { timeoutMs = 30_000, child
       const detail = getTail?.() || String(child.exitCode ?? child.signalCode);
       throw new Error(label + " exited before becoming ready:\n" + detail);
     }
-    const res = await probeHttp(urlString, 1200);
+    const remainingMs = Math.max(250, deadline - Date.now());
+    const res = await probeHttp(urlString, Math.min(probeTimeoutMs, remainingMs));
     signal?.throwIfAborted();
     if (predicate(res)) return res;
     await new Promise((r) => setTimeout(r, 150));
@@ -508,7 +510,8 @@ export async function startServices({
       });
       ownedChildren.push(spawned.child);
       await waitForEndpoint(healthUrl, isRakitHealthResponse, {
-        timeoutMs: 30_000,
+        timeoutMs: packagedUserData ? 120_000 : 60_000,
+        probeTimeoutMs: 25_000,
         ...spawned,
         signal,
         label: "@rakit/server",
@@ -553,6 +556,7 @@ export async function startServices({
           label: "@rakit/web (Vite)",
         });
         await waitForEndpoint(webHealthUrl, isRakitHealthResponse, {
+          probeTimeoutMs: 10_000,
           ...spawned,
           signal,
           label: "@rakit/web API proxy",
