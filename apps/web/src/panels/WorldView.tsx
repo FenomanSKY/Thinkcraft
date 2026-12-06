@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-06] Sinkronisasi overlay 3D sensor/connector/hubungan, kontrol filter overlay di toolbar, dan penyesuaian visual langsung (adjust).
 // [Diubah oleh Codex - 2026-11-30] Hubungkan fisika dan sensor ke timeline worker di luar pembaruan React.
 // [Diubah oleh Codex - 2026-11-30] Hubungkan input substep per binding dan bersihkan override visual yang terlepas.
 // [Diubah oleh Codex - 2026-11-30] Paparkan snapshot dunia aktif melalui window.__thinkcraftWorld khusus DEV.
@@ -5,6 +6,7 @@
 // [Diubah oleh Codex - 2026-11-29] Peralatan bentuk, penempatan dari Library, dan penguncian saat simulasi.
 import { useEffect, useRef, useState } from "react";
 import {
+  DEFAULT_OVERLAY_OPTIONS,
   PARAMETRIC_SHAPE_KINDS,
   SHAPE_DISPLAY_NAMES,
   createWorld,
@@ -17,12 +19,15 @@ import {
   type SensorEvent,
   type SnapStepMm,
   type TransformTool,
+  type VisualAdjustEvent,
   type WorldController,
   type WorldMode,
+  type WorldOverlayOptions,
 } from "@rakit/world3d";
 import { getSimTimelineSnapshot, subscribeSimTimeline, useStudio } from "../store/store";
 import { bindingForSensor, bindingStates, sensorInputs, sensorSubscriptions } from "../world/bindings";
 import { PhysicsTimeline, simOwnsWorld, type PartStates } from "../world/physicsTimeline";
+import { buildWorldOverlays } from "../world/visualOverlays";
 import { Icon, type IconName } from "../components/Icon";
 import { worldBus } from "../world/bus";
 import { SHAPE_DRAG_TYPE, shapePalette, type PaletteShape } from "./Library";
@@ -74,6 +79,13 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const [shape, setShape] = useState<ParametricShapeKind>("box");
   const [error, setError] = useState<string | null>(null);
   const [editMenu, setEditMenu] = useState(false);
+  const [overlayMenu, setOverlayMenu] = useState(false);
+  const [overlayOpts, setOverlayOpts] = useState<WorldOverlayOptions>(() => ({
+    ...DEFAULT_OVERLAY_OPTIONS,
+    links: mode === "world",
+  }));
+  const overlayOptsRef = useRef(overlayOpts);
+  overlayOptsRef.current = overlayOpts;
 
   const scene = useStudio((s) => s.doc.scene);
   const snap = scene.gridSnapMm ?? 1;
@@ -104,25 +116,33 @@ export function WorldView({ mode }: { mode: WorldMode }) {
       world.on("select", (ids) => useStudio.getState().setWorldSelection(ids)),
       world.on("cameraChange", (state) => { setCamera(state.mode); setProjection(state.projection); }),
       world.on("error", (e) => setError(e.message)),
+      world.on("adjust", (ev) => applyVisualAdjust(ev)),
       world.on("sensor", (reading) => {
         if (reading.sensorId === undefined) return;
         const previous = latestReadings.current.get(reading.sensorId);
         latestReadings.current.set(reading.sensorId, reading);
         sendReading(reading, previous);
+        syncVisualOverlays(world, latestReadings.current, undefined, undefined, false);
       }),
     ];
     const initialSim = getSimTimelineSnapshot();
     world.setEditingEnabled(!simOwnsWorld(initialSim.state));
+    world.setOverlayOptions({ ...overlayOptsRef.current, links: mode === "world" ? overlayOptsRef.current.links : false });
     if (mode === "world") {
       configureSensors(world, latestReadings.current);
       const timeline = new PhysicsTimeline(world, initialSim, (parts, state) => {
         applyBindings(world, activeWrites.current, parts, simOwnsWorld(state));
-      }, () => latestReadings.current.clear());
+        syncVisualOverlays(world, latestReadings.current, parts, simOwnsWorld(state), false);
+      }, () => {
+        latestReadings.current.clear();
+        syncVisualOverlays(world, latestReadings.current, undefined, undefined, true);
+      });
       timelineRef.current = timeline;
       offs.push(subscribeSimTimeline((batch) => timeline.ingest(batch)));
     } else {
       refreshBindings();
     }
+    syncVisualOverlays(world, latestReadings.current);
     const ro = new ResizeObserver(() => world.resize());
     ro.observe(el);
     return () => {
@@ -130,6 +150,11 @@ export function WorldView({ mode }: { mode: WorldMode }) {
       ro.disconnect();
       offs.forEach((off) => off());
       if (import.meta.env.DEV && mode === "world") delete window.__thinkcraftWorld;
+      const pending = pendingOverlaySync.get(world);
+      if (pending !== undefined) {
+        clearTimeout(pending);
+        pendingOverlaySync.delete(world);
+      }
       world.dispose();
       worldRef.current = null;
       timelineRef.current = null;
@@ -147,7 +172,12 @@ export function WorldView({ mode }: { mode: WorldMode }) {
     activeWrites.current.clear();
     latestReadings.current.clear();
     refreshBindings();
+    syncVisualOverlays(world, latestReadings.current);
   }, [scene]);
+
+  useEffect(() => {
+    worldRef.current?.setOverlayOptions(overlayOpts);
+  }, [overlayOpts]);
 
   useEffect(() => {
     // Wait a frame so the new theme tokens are applied to the document first.
@@ -179,11 +209,25 @@ export function WorldView({ mode }: { mode: WorldMode }) {
         if (bindingsChanged || (!timelineRef.current && (s.partStates !== prev.partStates || s.sim.state !== prev.sim.state))) {
           refreshBindings();
         }
+        if (bindingsChanged || s.doc.parts !== prev.doc.parts || s.doc.scene !== prev.doc.scene || s.sim.state !== prev.sim.state || s.partStates !== prev.partStates) {
+          const forceSync =
+            !simOwnsWorld(s.sim.state) ||
+            s.sim.state !== prev.sim.state ||
+            bindingsChanged ||
+            s.doc.parts !== prev.doc.parts ||
+            s.doc.scene !== prev.doc.scene;
+          syncVisualOverlays(world, latestReadings.current, undefined, undefined, forceSync);
+        }
         if (s.manualOverrides !== prev.manualOverrides) {
           for (const reading of latestReadings.current.values()) {
             const partId = bindingForSensor(s.doc.file?.bindings ?? [], reading)?.partId;
             if (partId && prev.manualOverrides[partId] && !s.manualOverrides[partId]) sendReading(reading);
           }
+        }
+        if (s.worldSelection !== prev.worldSelection) {
+          const cur = world.getSelection();
+          const same = cur.length === s.worldSelection.length && cur.every((id, i) => id === s.worldSelection[i]);
+          if (!same) world.select(s.worldSelection);
         }
         if (s.sim.state !== prev.sim.state) world.setEditingEnabled(!simOwnsWorld(s.sim.state));
       }),
@@ -343,6 +387,51 @@ export function WorldView({ mode }: { mode: WorldMode }) {
           }
         }}>
         {editingDisabled && <span className="world-edit-hint" role="status">Stop the simulation to edit</span>}
+        {overlayMenu && (
+          <div className="world-overlay-popover" role="dialog" aria-label="Visual overlays">
+            <div className="world-overlay-head">
+              <b>Visual overlays</b>
+              <button type="button" className="icon-btn ghost" aria-label="Close overlays menu" onClick={() => setOverlayMenu(false)}>
+                <Icon name="close" size={13} />
+              </button>
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={overlayOpts.visible}
+                onChange={(e) => setOverlayOpts((o) => ({ ...o, visible: e.target.checked }))}
+              />
+              <span>Show all overlays</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                disabled={!overlayOpts.visible}
+                checked={overlayOpts.sensors}
+                onChange={(e) => setOverlayOpts((o) => ({ ...o, sensors: e.target.checked }))}
+              />
+              <span>Sensors &amp; laser beams</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                disabled={!overlayOpts.visible}
+                checked={overlayOpts.connectors}
+                onChange={(e) => setOverlayOpts((o) => ({ ...o, connectors: e.target.checked }))}
+              />
+              <span>Connectors &amp; angles</span>
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                disabled={!overlayOpts.visible}
+                checked={overlayOpts.links}
+                onChange={(e) => setOverlayOpts((o) => ({ ...o, links: e.target.checked }))}
+              />
+              <span>Relationship links</span>
+            </label>
+          </div>
+        )}
       </div>
       <div className="world-bar">
         <div className="tool-group" role="group" aria-label="Transform tool">
@@ -384,6 +473,17 @@ export function WorldView({ mode }: { mode: WorldMode }) {
             </button>
           </>
         )}
+        <button
+          type="button"
+          className={overlayOpts.visible ? "icon-btn ghost on" : "icon-btn ghost"}
+          aria-pressed={overlayOpts.visible}
+          aria-expanded={overlayMenu}
+          aria-label="Visual overlays"
+          title="Sensors, connectors & links overlay"
+          onClick={() => setOverlayMenu((v) => !v)}
+        >
+          <Icon name="eye" />
+        </button>
         <button className="icon-btn ghost" title={has ? "Fit selection" : "Fit all"} aria-label="Fit" onClick={() => w()?.fit(has ? "selection" : "all")}><Icon name="target" /></button>
       </div>
       {error && (
@@ -429,5 +529,88 @@ function applyBindings(world: WorldController, active: Set<string>, partStates: 
       ...state,
     });
     active.add(id);
+  }
+}
+
+const pendingOverlaySync = new WeakMap<WorldController, ReturnType<typeof setTimeout>>();
+
+function syncVisualOverlays(
+  world: WorldController,
+  readings: ReadonlyMap<string, SensorEvent>,
+  partStatesOverride?: PartStates,
+  simRunningOverride?: boolean,
+  force = true,
+) {
+  const flush = (parts?: PartStates, running?: boolean) => {
+    const st = useStudio.getState();
+    const { items, links } = buildWorldOverlays({
+      scene: st.doc.scene,
+      parts: st.doc.parts,
+      bindings: st.doc.file?.bindings ?? [],
+      partStates: parts ?? st.partStates,
+      readings,
+      simRunning: running ?? simOwnsWorld(st.sim.state),
+    });
+    world.setOverlays(items, links);
+  };
+
+  const st = useStudio.getState();
+  const running = simRunningOverride ?? simOwnsWorld(st.sim.state);
+  if (!force && running) {
+    // Never steal ms from PhysicsClock's 8 ms substep budget: defer live overlay sync onto a 180 ms timer!
+    if (pendingOverlaySync.has(world)) return;
+    const timer = setTimeout(() => {
+      pendingOverlaySync.delete(world);
+      flush();
+    }, 180);
+    pendingOverlaySync.set(world, timer);
+    return;
+  }
+  const existing = pendingOverlaySync.get(world);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+    pendingOverlaySync.delete(world);
+  }
+  flush(partStatesOverride, running);
+}
+
+function applyVisualAdjust(ev: VisualAdjustEvent) {
+  const st = useStudio.getState();
+  if (simOwnsWorld(st.sim.state)) return;
+  const bindings = st.doc.file?.bindings ?? [];
+  if (ev.kind === "binding-angle") {
+    const cur = bindings[ev.bindingIndex];
+    if (!cur) return;
+    st.updateBinding(ev.bindingIndex, { params: { ...cur.params, scale: ev.scale, offset: ev.offset } });
+    return;
+  }
+  if (ev.kind === "binding-stroke") {
+    const cur = bindings[ev.bindingIndex];
+    if (!cur) return;
+    st.updateBinding(ev.bindingIndex, { params: { ...cur.params, scale: ev.scale } });
+    return;
+  }
+  if (ev.kind === "binding-range") {
+    const cur = bindings[ev.bindingIndex];
+    if (!cur) return;
+    st.updateBinding(ev.bindingIndex, { params: { ...cur.params, rangeMm: ev.rangeMm } });
+    return;
+  }
+  if (ev.kind === "binding-axis") {
+    const cur = bindings[ev.bindingIndex];
+    if (!cur) return;
+    st.updateBinding(ev.bindingIndex, { params: { ...cur.params, axis: ev.axis } });
+    return;
+  }
+  const obj = st.doc.scene.objects.find((o) => o.id === ev.objectId);
+  if (!obj) return;
+  if (ev.kind === "joint-limits") {
+    const base = obj.joint ?? { type: "revolute" as const, axis: "z" as const };
+    st.updateWorldObject(obj.id, { joint: { ...base, limits: ev.limits } }, `Adjust ${obj.name} connector limits`);
+    return;
+  }
+  if (ev.kind === "joint-pivot") {
+    const base = obj.joint ?? { type: "revolute" as const, axis: "z" as const };
+    st.updateWorldObject(obj.id, { joint: { ...base, pivot: ev.pivot } }, `Move ${obj.name} connector pivot`);
   }
 }

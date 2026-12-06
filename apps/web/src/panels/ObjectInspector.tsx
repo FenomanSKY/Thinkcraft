@@ -1,15 +1,19 @@
+// [Diubah oleh Gemini - 2026-12-06] Tambahkan editor Connector/Joint (Axle/Hinge/Slider, pivot, batas sudut) serta slider visual sudut/stroke/jarak/arah sinar pada Binding.
 // [Diubah oleh Codex - 2026-11-30] Sediakan checkbox Magnet, pilihan sumbu, parameter, dan petunjuk sensor.
 // [Diubah oleh Codex - 2026-11-29] Kartu Material dan Conveyor dengan unit, petunjuk, dan satu undo per edit
 // [Diubah oleh Codex - 2026-11-29] Inspector menampilkan ukuran efektif dan menonaktifkan edit selama simulasi.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { bindingFitsObject, type PartInstance } from "@rakit/shared";
-import { beltAxialStiffness, conveyorLayout, MATERIAL_CATALOG, MATERIAL_KINDS, objectMassKg, resolveMaterial, isMagnet,
-  type MaterialKind, type ObjectRole, type PhysicsBodyType, type PhysicsSpec, type SceneObject, type Vec3,
+import { angleParamsFromLimits, beltAxialStiffness, computeAngleSweep, conveyorLayout, isMagnet, jointAxisIndex,
+  MATERIAL_CATALOG, MATERIAL_KINDS, objectMassKg, resolveMaterial,
+  type AxisName, type JointSpec, type JointType, type MaterialKind, type ObjectRole, type PhysicsBodyType,
+  type PhysicsSpec, type SceneObject, type Vec3,
 } from "@rakit/world3d";
 import { partDef, partPins } from "../circuit/catalog";
 import { Icon, PartThumb, type IconName } from "../components/Icon";
 import { useStudio, type Binding } from "../store/store";
 import { bindingOption, bindingOptions, editableParams } from "../world/bindingCatalog";
+import { selectWorldObjects } from "./Library";
 
 /** Stable empty list: a fresh [] in a store selector would re-render forever. */
 const NO_BINDINGS: never[] = [];
@@ -454,27 +458,143 @@ function SingleObject({ obj }: { obj: SceneObject }) {
     </section>
   );
 
+  const jointAxisName = (axis: JointSpec["axis"]): AxisName => (["x", "y", "z"] as const)[jointAxisIndex(axis)]!;
+  const updateJoint = (patch: Partial<JointSpec>, label = `Edit ${obj.name} connector`, key?: string) => {
+    const base: JointSpec = obj.joint ?? { type: "revolute", axis: "z", limits: [-90, 90], pivot: [0, 0, 0] };
+    set(label, { joint: { ...base, ...patch } }, key);
+  };
+  const jointLimits = obj.joint?.limits ?? (obj.joint?.type === "prismatic" ? [0, 30] : [-90, 90]);
+  const jointPivot: Vec3 = obj.joint?.pivot ?? [0, 0, 0];
+
   const jointOrSensorSection = (
     <>
-      {obj.joint && (
-        <section className="insp-sec insp-joints">
-          <h4>
-            <Icon name="rotate" size={14} />
-            <span>Joint</span>
-          </h4>
-          <div className="insp-kv">
-            <span>Joint type</span>
-            <b>{cap(obj.joint.type)}</b>
+      {!belt && obj.role === "solid" && (
+        <section className="insp-sec insp-joints" aria-label="Connector">
+          <div className="insp-linehead">
+            <h4>
+              <Icon name="rotate" size={14} />
+              <span>Connector / Joint</span>
+            </h4>
+            {obj.joint && (
+              <button
+                type="button"
+                className="insp-bind-remove"
+                aria-label="Remove connector"
+                title="Remove connector"
+                onClick={() => set(`Remove ${obj.name} connector`, { joint: null })}
+              >
+                <Icon name="close" size={12} />
+              </button>
+            )}
           </div>
-          <div className="insp-kv">
-            <span>Rotation axis</span>
-            <b>{Array.isArray(obj.joint.axis) ? obj.joint.axis.join(", ") : String(obj.joint.axis).toUpperCase()}</b>
-          </div>
-          {obj.joint.pivot && (
-            <div className="insp-kv">
-              <span>Pivot</span>
-              <b className="mono">{obj.joint.pivot.join(", ")} mm</b>
-            </div>
+          {!obj.joint ? (
+            <>
+              <p className="insp-help">Add a visual axle hinge or linear slider to see and adjust its pivot and angle range in 3D.</p>
+              <div className="insp-conn-add">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => set(`Add axle connector to ${obj.name}`, {
+                    joint: { type: "revolute", axis: "z", limits: [-45, 45], pivot: [0, 0, 0] },
+                  })}
+                >
+                  + Axle / Hinge
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => set(`Add slider connector to ${obj.name}`, {
+                    joint: { type: "prismatic", axis: "z", limits: [0, 30], pivot: [0, 0, 0] },
+                  })}
+                >
+                  + Slider
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="insp-field">
+                <span>Type</span>
+                <select
+                  aria-label="Connector type"
+                  value={obj.joint.type}
+                  onChange={(e) => {
+                    const type = e.target.value as JointType;
+                    updateJoint({
+                      type,
+                      limits: type === "revolute" ? [-45, 45] : [0, 30],
+                    }, `Change ${obj.name} connector type`);
+                  }}
+                >
+                  <option value="revolute">Axle / Hinge</option>
+                  <option value="prismatic">Slider (Linear)</option>
+                </select>
+              </label>
+              <div className="insp-field">
+                <span>{obj.joint.type === "revolute" ? "Rotation axis" : "Slide axis"}</span>
+                <div className="insp-axis-pills" role="radiogroup" aria-label="Connector axis">
+                  {(["x", "y", "z"] as const).map((ax) => {
+                    const picked = jointAxisName(obj.joint!.axis) === ax;
+                    return (
+                      <button
+                        key={ax}
+                        type="button"
+                        role="radio"
+                        aria-checked={picked}
+                        className={picked ? "picked" : ""}
+                        onClick={() => updateJoint({ axis: ax }, `Set ${obj.name} connector axis`)}
+                      >
+                        {ax.toUpperCase()}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="insp-axis-head">
+                <span>Pivot offset</span>
+                <small>mm</small>
+              </div>
+              <div className="insp-axes">
+                {(["X", "Y", "Z"] as const).map((a, i) => (
+                  <AxisNumField
+                    disabled={obj.locked}
+                    key={a}
+                    axisIndex={i}
+                    short={a}
+                    label={`Pivot ${a}`}
+                    value={jointPivot[i]!}
+                    onCommit={(x) => updateJoint({ pivot: vec(jointPivot, i, x) }, `Move ${obj.name} pivot`, "pivot")}
+                  />
+                ))}
+              </div>
+              <div className="insp-pivot-presets" role="group" aria-label="Pivot presets">
+                <button type="button" className="btn ghost" onClick={() => updateJoint({ pivot: [0, 0, 0] }, `Center ${obj.name} pivot`)}>Center</button>
+                <button type="button" className="btn ghost" onClick={() => updateJoint({ pivot: [Number((-size[0] / 2).toFixed(2)), 0, 0] }, `Snap ${obj.name} pivot −X`)}>−X edge</button>
+                <button type="button" className="btn ghost" onClick={() => updateJoint({ pivot: [Number((size[0] / 2).toFixed(2)), 0, 0] }, `Snap ${obj.name} pivot +X`)}>+X edge</button>
+                <button type="button" className="btn ghost" onClick={() => updateJoint({ pivot: [0, Number((-size[1] / 2).toFixed(2)), 0] }, `Snap ${obj.name} pivot −Y`)}>−Y</button>
+                <button type="button" className="btn ghost" onClick={() => updateJoint({ pivot: [0, Number((size[1] / 2).toFixed(2)), 0] }, `Snap ${obj.name} pivot +Y`)}>+Y</button>
+              </div>
+              <VisualRangeSlider
+                label={obj.joint.type === "revolute" ? "Min angle" : "Min travel"}
+                ariaLabel={`Connector min ${obj.joint.type === "revolute" ? "angle" : "travel"}`}
+                unit={obj.joint.type === "revolute" ? "°" : "mm"}
+                min={obj.joint.type === "revolute" ? -180 : -150}
+                max={obj.joint.type === "revolute" ? 180 : 150}
+                step={obj.joint.type === "revolute" ? 1 : 1}
+                value={jointLimits[0]}
+                onChange={(v) => updateJoint({ limits: [v, Math.max(v, jointLimits[1])] }, `Set ${obj.name} connector min`, "joint-min")}
+              />
+              <VisualRangeSlider
+                label={obj.joint.type === "revolute" ? "Max angle" : "Max travel"}
+                ariaLabel={`Connector max ${obj.joint.type === "revolute" ? "angle" : "travel"}`}
+                unit={obj.joint.type === "revolute" ? "°" : "mm"}
+                min={obj.joint.type === "revolute" ? -180 : -150}
+                max={obj.joint.type === "revolute" ? 180 : 150}
+                step={obj.joint.type === "revolute" ? 1 : 1}
+                value={jointLimits[1]}
+                onChange={(v) => updateJoint({ limits: [Math.min(jointLimits[0], v), v] }, `Set ${obj.name} connector max`, "joint-max")}
+              />
+            </>
           )}
         </section>
       )}
@@ -486,7 +606,7 @@ function SingleObject({ obj }: { obj: SceneObject }) {
           </h4>
           <div className="insp-kv">
             <span>Shape</span>
-            <b>{sensor === "color" ? "Box" : "Contact surface"}</b>
+            <b>{sensor === "color" ? "Optical scan beam" : "Contact surface"}</b>
           </div>
           <div className="insp-kv">
             <span>Reads</span>
@@ -555,6 +675,7 @@ const PARAM_LABELS: Record<string, string> = {
 function BindingsEditor({ obj }: { obj: SceneObject }) {
   const bindings = useStudio((s) => s.doc.file?.bindings) ?? NO_BINDINGS;
   const parts = useStudio((s) => s.doc.parts);
+  const objects = useStudio((s) => s.doc.scene.objects);
   const addBinding = useStudio((s) => s.addBinding);
   const updateBinding = useStudio((s) => s.updateBinding);
   const removeBinding = useStudio((s) => s.removeBinding);
@@ -622,6 +743,152 @@ function BindingsEditor({ obj }: { obj: SceneObject }) {
                   {range ? ` · ${range}` : ""}
                 </small>
                 {opt?.hint && <p className="insp-help">{opt.hint}</p>}
+                {(() => {
+                  const effect = b.mapping.split(":")[1] ?? "";
+                  const isRotate = /^rotate[XYZ]?$/.test(effect);
+                  const isContinuous = p?.kind === "dc-motor" || p?.kind === "stepper-28byj48";
+                  const isLinear = /^offset[XYZ]$/.test(effect);
+                  const isRaySensor = opt?.sensor === "distance" || opt?.sensor === "obstacle";
+                  const isRangeSensor = isRaySensor || opt?.sensor === "color" || opt?.sensor === "line" || opt?.sensor === "motion" || opt?.sensor === "magnet";
+                  const isTilt = opt?.sensor === "tilt";
+                  const siblings = bindings
+                    .filter((other) => other.partId === b.partId && other.objectId !== obj.id)
+                    .map((other) => objects.find((o) => o.id === other.objectId))
+                    .filter((o): o is SceneObject => !!o);
+
+                  const inputSpan = p?.kind === "potentiometer" ? 1 : isContinuous ? 360 : 180;
+                  const scaleVal = b.params?.scale ?? opt?.params?.scale ?? 1;
+                  const offsetVal = b.params?.offset ?? opt?.params?.offset ?? 0;
+                  const sweep = isRotate ? computeAngleSweep(scaleVal, offsetVal, inputSpan, b.params?.min, b.params?.max) : null;
+                  const rangeVal = b.params?.rangeMm ?? opt?.params?.rangeMm ?? (opt?.sensor === "distance" ? 4000 : opt?.sensor === "color" ? 140 : 100);
+                  const rayAxisVal = b.params?.axis ?? opt?.params?.axis ?? 0;
+                  const tiltVal = b.params?.thresholdDeg ?? opt?.params?.thresholdDeg ?? 30;
+
+                  return (
+                    <>
+                      {isRotate && sweep && (
+                        <div className="insp-visual-tune">
+                          <div className="insp-angle-summary">
+                            <span>Angle sweep</span>
+                            <b className="mono">
+                              {sweep.startDeg > 0 ? "+" : ""}{sweep.startDeg}° → {sweep.endDeg > 0 ? "+" : ""}{sweep.endDeg}°
+                              {" "}({sweep.spanDeg}°)
+                            </b>
+                          </div>
+                          {!isContinuous && (
+                            <>
+                              <VisualRangeSlider
+                                label="Start angle (0°)"
+                                ariaLabel={`${b.partId} min angle`}
+                                unit="°"
+                                min={-180}
+                                max={180}
+                                step={1}
+                                value={sweep.startDeg}
+                                onChange={(nextStart) => {
+                                  const next = angleParamsFromLimits(nextStart, sweep.endDeg, inputSpan);
+                                  updateBinding(index, { params: { ...b.params, ...next } });
+                                }}
+                              />
+                              <VisualRangeSlider
+                                label="End angle (180°)"
+                                ariaLabel={`${b.partId} max angle`}
+                                unit="°"
+                                min={-180}
+                                max={180}
+                                step={1}
+                                value={sweep.endDeg}
+                                onChange={(nextEnd) => {
+                                  const next = angleParamsFromLimits(sweep.startDeg, nextEnd, inputSpan);
+                                  updateBinding(index, { params: { ...b.params, ...next } });
+                                }}
+                              />
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {isLinear && (
+                        <div className="insp-visual-tune">
+                          <VisualRangeSlider
+                            label="Travel stroke"
+                            ariaLabel={`${b.partId} stroke mm`}
+                            unit="mm"
+                            min={-120}
+                            max={120}
+                            step={1}
+                            value={scaleVal}
+                            onChange={(v) => updateBinding(index, { params: { ...b.params, scale: v } })}
+                          />
+                        </div>
+                      )}
+                      {isRaySensor && (
+                        <div className="insp-visual-tune">
+                          <div className="insp-axis-head">
+                            <span>Laser / beam direction</span>
+                          </div>
+                          <div className="insp-ray-pills" role="radiogroup" aria-label={`${b.partId} beam direction`}>
+                            {RAY_AXES.map(([ax, lbl]) => (
+                              <button
+                                key={ax}
+                                type="button"
+                                role="radio"
+                                aria-checked={rayAxisVal === ax}
+                                className={rayAxisVal === ax ? "picked" : ""}
+                                onClick={() => updateBinding(index, { params: { ...b.params, axis: ax } })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {isRangeSensor && (
+                        <div className="insp-visual-tune">
+                          <VisualRangeSlider
+                            label={opt?.sensor === "color" ? "Scan height" : "Sensor range"}
+                            ariaLabel={`${b.partId} range mm`}
+                            unit="mm"
+                            min={10}
+                            max={opt?.sensor === "distance" ? 4000 : opt?.sensor === "color" || opt?.sensor === "line" ? 350 : 500}
+                            step={opt?.sensor === "distance" ? 10 : 5}
+                            value={rangeVal}
+                            onChange={(v) => updateBinding(index, { params: { ...b.params, rangeMm: v } })}
+                          />
+                        </div>
+                      )}
+                      {isTilt && (
+                        <div className="insp-visual-tune">
+                          <VisualRangeSlider
+                            label="Tilt trigger angle"
+                            ariaLabel={`${b.partId} tilt threshold`}
+                            unit="°"
+                            min={5}
+                            max={85}
+                            step={1}
+                            value={tiltVal}
+                            onChange={(v) => updateBinding(index, { params: { ...b.params, thresholdDeg: v } })}
+                          />
+                        </div>
+                      )}
+                      {siblings.length > 0 && (
+                        <div className="insp-rel-row">
+                          <span>Linked via {b.partId}:</span>
+                          {siblings.map((sib) => (
+                            <button
+                              key={sib.id}
+                              type="button"
+                              className="insp-rel-chip"
+                              onClick={() => selectWorldObjects([sib.id])}
+                            >
+                              <Icon name="link" size={11} />
+                              <span>{sib.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
                 {params.length > 0 && (
                   <div className="insp-bind-params">
                     {params.map((key) => {
@@ -821,6 +1088,43 @@ function TextField({ label, value, onCommit, heading }: { label: string; value: 
         if (e.key === "Escape") setText(value);
       }}
     />
+  );
+}
+
+function VisualRangeSlider(props: {
+  label: string;
+  ariaLabel: string;
+  unit: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  onChange: (v: number) => void;
+}) {
+  const clamped = Math.max(props.min, Math.min(props.max, props.value));
+  const style = {
+    "--attr-min": props.min,
+    "--attr-max": props.max,
+    "--control-value": clamped,
+  } as CSSProperties;
+  return (
+    <div className="insp-slider-field">
+      <div className="insp-slider-head">
+        <span>{props.label}</span>
+        <b className="mono">{fmt(props.value)} {props.unit}</b>
+      </div>
+      <input
+        type="range"
+        className="insp-range"
+        aria-label={props.ariaLabel}
+        min={props.min}
+        max={props.max}
+        step={props.step ?? 1}
+        value={clamped}
+        style={style}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+      />
+    </div>
   );
 }
 
