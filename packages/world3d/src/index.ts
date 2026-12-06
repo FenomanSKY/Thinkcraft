@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-06] Ekspor tipe dan helper overlay visual sensor, connector, dan hubungan 3D.
 // [Diubah oleh Codex - 2026-11-30] Ekspor kontrak sensor binding dan layar.
 // [Diubah oleh Codex - 2026-11-29] Ekspor katalog dan parameter conveyor untuk UI dan asisten
 // [Diubah oleh Gemini - 2026-11-29] Pintu ekspor publik paket @rakit/world3d (framework-agnostic, tanpa React)
@@ -152,3 +153,24 @@ export { MATERIAL_CATALOG, resolveMaterial, objectMassKg, type PhysicalMaterial 
 export { beltAxialStiffness, conveyorLayout, type ConveyorLayout } from "./geometry/conveyor.js";
 
 export { IMU_INPUTS, type SensorKind, type SensorSpec, type SensorEvent } from "./physics/sensor-types.js";
+
+export {
+  DEFAULT_OVERLAY_OPTIONS,
+  RAY_AXIS_CYCLE,
+  rayAxisLabel,
+  nextRayAxis,
+  rayAxisToLocalVec,
+  jointAxisIndex,
+  computeAngleSweep,
+  angleParamsFromLimits,
+  computeProtractorBasis,
+  angleDegFromPointerRay,
+  distanceAlongAxisFromRay,
+  inferMountLinks,
+  type WorldOverlayKind,
+  type WorldOverlayItem,
+  type WorldOverlayLink,
+  type WorldOverlayOptions,
+  type VisualAdjustEvent,
+  type AngleSweepSpec,
+} from "./viewport/overlays.js";

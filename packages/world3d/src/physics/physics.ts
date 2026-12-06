@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-06] Dukung parameter rangeMm opsional pada sensor distance (HC-SR04) dan color (TCS3200).
 // [Diubah oleh Codex - 2026-11-30] Sampel sensor binding dari pose, kecepatan, collider, atau impuls tiap substep.
 // [Diubah oleh Codex - 2026-11-30] Bagikan batas substep clock dan sediakan snapshot rigid body untuk hook DEV.
 // [Diubah oleh Codex - 2026-11-29] Massa dan kontak material, traksi Coulomb, creep, dan fase rol
@@ -618,12 +619,18 @@ export class PhysicsEngine {
       case "obstacle": {
         const axis = param("axis");
         const direction = AXES[axis === -3 ? 0 : axisIndex(Math.abs(axis))]!.map((v) => axis < 0 ? -v : v) as Vec3;
-        const range = kind === "distance" ? ULTRASONIC_RANGE_MM : Math.max(0, param("rangeMm"));
+        const customRange = params?.rangeMm;
+        const range = kind === "distance"
+          ? (typeof customRange === "number" && Number.isFinite(customRange) && customRange > 0 ? customRange : ULTRASONIC_RANGE_MM)
+          : Math.max(0, param("rangeMm"));
         const hit = this.castFrom(entry, rotate(direction, q), range);
         return kind === "obstacle" ? Number(hit !== null) : hit ? rounded(hit.timeOfImpact / MM, 10) : range;
       }
-      case "color":
-        return this.colorUnder(objectId);
+      case "color": {
+        const customRange = params?.rangeMm;
+        const maxDist = typeof customRange === "number" && Number.isFinite(customRange) && customRange > 0 ? customRange : COLOR_RANGE_MM;
+        return this.colorUnderDynamic(objectId, maxDist);
+      }
       case "line": {
         const color = this.colorUnder(objectId, Math.max(0, param("rangeMm")));
         if (!color || !/^#[a-f0-9]{6}$/i.test(color)) return 0;
@@ -677,6 +684,12 @@ export class PhysicsEngine {
       const hit = this.castFrom(e, [0, 0, -1], rangeMm);
       return hit ? this.entries.get(this.owner.get(hit.collider.handle) ?? "")?.obj.color : undefined;
     }
+    return this.colorUnderDynamic(id, COLOR_RANGE_MM);
+  }
+
+  private colorUnderDynamic(id: string, maxRangeMm: number): string {
+    const e = this.entries.get(id);
+    if (!e) return "#000000";
     const t = e.obj.transform;
     const [L, W] = e.obj.dimensions;
     let best: { d: number; color: string } | null = null;
@@ -687,7 +700,7 @@ export class PhysicsEngine {
       const x = p.x / MM, y = p.y / MM, z = p.z / MM;
       if (Math.abs(x - t.position[0]) > L / 2 || Math.abs(y - t.position[1]) > W / 2) continue;
       const below = t.position[2] - z;
-      if (below < 0 || below > COLOR_RANGE_MM) continue;
+      if (below < 0 || below > maxRangeMm) continue;
       if (!best || below < best.d) best = { d: below, color: d.obj.color };
     }
     return best?.color ?? "#000000";

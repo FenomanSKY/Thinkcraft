@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-06] Integrasi overlay visual 3D sensor/connector/hubungan, klik badge, dan handle adjust langsung (sudut, pivot, stroke, range, arah sinar).
 // [Diubah oleh Codex - 2026-11-30] Antrikan perubahan runtime pada clock MCU dan perbarui visual sekali per frame.
 // [Diubah oleh Codex - 2026-11-30] Terapkan binding dan kirim sensor per substep MCU, perbarui pose visual sekali per frame.
 // [Diubah oleh Codex - 2026-11-30] Pasang langganan sensor fisika dan bidang layar pada sisi atas objek.
@@ -82,6 +83,18 @@ import {
   editPoint, liftDelta, movementPlane, objectSize, planePoint, pointerRay, resizeDelta, resizedSize, rotateDelta,
   rotationAxis, screenVerticalDelta, setObjectSize, snapValue, VERTICAL, type EditAxis, type EditFrame, type EditHandle,
 } from "./viewport/model-edit.js";
+import {
+  angleDegFromPointerRay,
+  angleParamsFromLimits,
+  distanceAlongAxisFromRay,
+  nextRayAxis,
+  WorldOverlayManager,
+  type OverlayHandleSpec,
+  type VisualAdjustEvent,
+  type WorldOverlayItem,
+  type WorldOverlayLink,
+  type WorldOverlayOptions,
+} from "./viewport/overlays.js";
 
 export type WorldMode = "world" | "design";
 export type TransformTool = "select" | "translate" | "rotate";
@@ -102,6 +115,8 @@ export interface WorldEvents {
   error: { message: string; cause?: unknown };
   /** Physics sensor reading from a binding subscription or legacy scene metadata. */
   sensor: SensorEvent;
+  /** Visual direct-manipulation adjustment emitted by dragging a 3D sensor or connector handle. */
+  adjust: VisualAdjustEvent;
 }
 
 export interface WorldController {
@@ -131,6 +146,9 @@ export interface WorldController {
 
   setObjectState(id: string, state: ObjectRuntimeState): void;
   setSensors(specs: readonly SensorSpec[]): void;
+  setOverlays(items: readonly WorldOverlayItem[], links?: readonly WorldOverlayLink[]): void;
+  setOverlayOptions(patch: Partial<WorldOverlayOptions>): void;
+  getOverlayOptions(): WorldOverlayOptions;
 
   /** Run Rapier physics (dynamic bodies fall/roll, kinematic bodies follow runtime state). */
   setPhysicsRunning(running: boolean): void;
@@ -210,6 +228,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     cameraChange: new Set(),
     error: new Set(),
     sensor: new Set(),
+    adjust: new Set(),
   };
 
   function emit<K extends keyof WorldEvents>(event: K, payload: WorldEvents[K]): void {
@@ -292,6 +311,9 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   const selectionOverlayRoot = new THREE.Group();
   selectionOverlayRoot.name = "__rakit_selection";
   threeScene.add(selectionOverlayRoot);
+
+  const overlayManager = new WorldOverlayManager();
+  threeScene.add(overlayManager.group);
 
   let holeTexture = createHoleStripeTexture(tokens.info, tokens.isLight ? "#d7ebea" : "#223b3b");
 
@@ -400,6 +422,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     pointerId: number;
     label: string;
     update: (e: PointerEvent) => void;
+    onFinish?: (commit: boolean) => void;
   } | null = null;
 
   function rayAt(e: PointerEvent): THREE.Ray {
@@ -434,8 +457,13 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     return updated;
   }
 
-  function beginGesture(e: PointerEvent, label: string, update: (e: PointerEvent) => void): void {
-    gesture = { pointerId: e.pointerId, label, update };
+  function beginGesture(
+    e: PointerEvent,
+    label: string,
+    update: (e: PointerEvent) => void,
+    onFinish?: (commit: boolean) => void,
+  ): void {
+    gesture = { pointerId: e.pointerId, label, update, onFinish };
     cameraRig.setOrbitEnabled(false);
     rootEl.classList.add("rk3d-editing");
   }
@@ -448,6 +476,12 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     cameraRig.setOrbitEnabled(true);
     rootEl.classList.remove("rk3d-editing");
     hud.setActiveHandle(null);
+    hud.setActiveOverlayHint(null);
+    overlayManager.setPreview(null);
+    if (active.onFinish) {
+      active.onFinish(commit && canEdit());
+      return;
+    }
     const objects = sceneDoc.objects.map((obj) => preview.get(obj.id) ?? obj);
     preview.clear();
     if (commit && canEdit()) commitMutation(active.label, { ...sceneDoc, objects });
@@ -519,6 +553,168 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       size[axis] = value;
       const updated = anchoredSize(start, entry, editFrame(entry), size, axis === 2 ? [0, 0, -1] : [0, 0, 0]);
       commitMutation(`Resize ${start.name}`, { ...sceneDoc, objects: sceneDoc.objects.map((obj) => obj.id === id ? updated : obj) });
+    },
+    onOverlaySelect: (objectId: string, e: MouseEvent) => {
+      if (gesture) return;
+      if (e.shiftKey) {
+        showSelection(selectedIds.includes(objectId) ? selectedIds.filter((k) => k !== objectId) : [...selectedIds, objectId]);
+      } else {
+        showSelection([objectId]);
+      }
+      invalidate(120);
+    },
+    onOverlayHandlePointerDown: (h: OverlayHandleSpec, e: PointerEvent) => {
+      if (!canEdit() || gesture || pendingBody) return;
+      rootEl.focus({ preventScroll: true });
+      const rect = canvas.getBoundingClientRect();
+      const hintPos = (ev: PointerEvent) => ({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+
+      if (h.kind === "axis-cycle") {
+        emit("adjust", {
+          kind: "binding-axis",
+          bindingIndex: h.bindingIndex,
+          objectId: h.objectId,
+          axis: nextRayAxis(h.axis),
+        });
+        overlayManager.invalidate();
+        invalidate(120);
+        return;
+      }
+
+      if (h.kind === "angle-start" || h.kind === "angle-end") {
+        let startDeg = h.startDeg;
+        let endDeg = h.endDeg;
+        const isStart = h.kind === "angle-start";
+        let changed = false;
+        beginGesture(
+          e,
+          "Adjust connector angle",
+          (move) => {
+            const ray = rayAt(move);
+            const raw = angleDegFromPointerRay(ray, h.pivotWorld, h.axisWorld, h.refDirWorld);
+            const fallbackDeg = (isStart ? h.startDeg : h.endDeg) + (move.clientX - e.clientX) * 0.6;
+            const deg = Math.max(-180, Math.min(180, snapValue(raw ?? fallbackDeg, move.shiftKey ? 1 : 5)));
+            if (isStart) startDeg = deg;
+            else endDeg = deg;
+            changed = true;
+            overlayManager.setPreview({ itemId: h.itemId, startDeg, endDeg });
+            const p = hintPos(move);
+            hud.setActiveOverlayHint({
+              x: p.x,
+              y: p.y,
+              text: `${startDeg > 0 ? "+" : ""}${startDeg}° .. ${endDeg > 0 ? "+" : ""}${endDeg}°`,
+            });
+          },
+          (commit) => {
+            if (!commit || !changed) return;
+            if (h.source === "binding" && h.bindingIndex !== undefined) {
+              const { scale, offset } = angleParamsFromLimits(startDeg, endDeg, h.inputSpan);
+              emit("adjust", {
+                kind: "binding-angle",
+                bindingIndex: h.bindingIndex,
+                objectId: h.objectId,
+                scale,
+                offset,
+                startDeg,
+                endDeg,
+              });
+            } else {
+              emit("adjust", {
+                kind: "joint-limits",
+                objectId: h.objectId,
+                limits: [Math.min(startDeg, endDeg), Math.max(startDeg, endDeg)],
+              });
+            }
+          },
+        );
+        return;
+      }
+
+      if (h.kind === "stroke") {
+        let strokeMm = h.strokeMm;
+        let changed = false;
+        beginGesture(
+          e,
+          "Adjust connector stroke",
+          (move) => {
+            const ray = rayAt(move);
+            const raw = distanceAlongAxisFromRay(ray, h.originWorld, h.axisWorld);
+            const fallback = h.strokeMm + (e.clientY - move.clientY) * 0.4;
+            strokeMm = Math.max(-250, Math.min(250, snapValue(raw ?? fallback, move.shiftKey ? 0.5 : snapMm)));
+            changed = true;
+            overlayManager.setPreview({ itemId: h.itemId, strokeMm });
+            const p = hintPos(move);
+            hud.setActiveOverlayHint({ x: p.x, y: p.y, text: `Stroke ${strokeMm} mm` });
+          },
+          (commit) => {
+            if (!commit || !changed) return;
+            if (h.bindingIndex !== undefined) {
+              emit("adjust", { kind: "binding-stroke", bindingIndex: h.bindingIndex, objectId: h.objectId, scale: strokeMm });
+            } else {
+              emit("adjust", {
+                kind: "joint-limits",
+                objectId: h.objectId,
+                limits: [Math.min(0, strokeMm), Math.max(0, strokeMm)],
+              });
+            }
+          },
+        );
+        return;
+      }
+
+      if (h.kind === "range") {
+        let rangeMm = h.rangeMm;
+        let changed = false;
+        beginGesture(
+          e,
+          "Adjust sensor range",
+          (move) => {
+            const ray = rayAt(move);
+            const raw = distanceAlongAxisFromRay(ray, h.originWorld, h.dirWorld);
+            const fallback = h.rangeMm + (move.clientX - e.clientX) * 0.8;
+            rangeMm = Math.max(10, Math.min(h.maxRangeMm, snapValue(raw ?? fallback, move.shiftKey ? 1 : Math.max(5, snapMm))));
+            changed = true;
+            overlayManager.setPreview({ itemId: h.itemId, rangeMm });
+            const p = hintPos(move);
+            hud.setActiveOverlayHint({ x: p.x, y: p.y, text: `Range ${rangeMm} mm` });
+          },
+          (commit) => {
+            if (!commit || !changed) return;
+            emit("adjust", { kind: "binding-range", bindingIndex: h.bindingIndex, objectId: h.objectId, rangeMm });
+          },
+        );
+        return;
+      }
+
+      if (h.kind === "pivot") {
+        const firstRay = rayAt(e);
+        const planeNormal = movementPlane(firstRay);
+        const startPt = planePoint(firstRay, planeNormal, h.anchor, 0.045) ?? h.anchor.clone();
+        let nextPivot: Vec3 = [...h.pivot];
+        let changed = false;
+        beginGesture(
+          e,
+          "Adjust connector pivot",
+          (move) => {
+            const pt = planePoint(rayAt(move), planeNormal, startPt, 0.045);
+            if (!pt) return;
+            const d = pt.sub(startPt);
+            nextPivot = [
+              snapValue(h.pivot[0] + d.x, snapMm),
+              snapValue(h.pivot[1] + d.y, snapMm),
+              snapValue(h.pivot[2] + (move.altKey ? d.z : 0), snapMm),
+            ];
+            changed = true;
+            overlayManager.setPreview({ itemId: h.itemId, pivot: nextPivot });
+            const p = hintPos(move);
+            hud.setActiveOverlayHint({ x: p.x, y: p.y, text: `Pivot ${nextPivot.join(", ")} mm` });
+          },
+          (commit) => {
+            if (!commit || !changed) return;
+            emit("adjust", { kind: "joint-pivot", objectId: h.objectId, pivot: nextPivot });
+          },
+        );
+      }
     },
   });
   hudRef = hud;
@@ -814,6 +1010,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     }
 
     rebuildSelectionHighlights();
+    overlayManager.invalidate();
   }
 
   function computeEntryWorldBox(entry: SceneMeshEntry): THREE.Box3 {
@@ -1015,6 +1212,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       em.color.set(obj.role === "hole" ? tokens.info : tokens.isLight ? "#36453f" : "#111817");
     }
     rebuildSelectionHighlights();
+    overlayManager.invalidate();
   }
 
   const stopThemeObserver = observeThemeChanges(() => applyTheme());
@@ -1065,14 +1263,33 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       invalidate(50);
     }
     refreshPhysicsVisuals();
+    let overlayObjectMoved = false;
     for (const id of runtimeVisualsDirty) {
       const obj = sceneDoc.objects.find((o) => o.id === id);
       const entry = meshEntries.get(id);
       if (obj && entry) applyEntryTransform(entry, obj);
+      if (!physicsRunning && obj && overlayManager.tracksObject(id) && !(obj.kind === "shape" && obj.shape === "conveyor")) {
+        overlayObjectMoved = true;
+      }
+    }
+    if (overlayObjectMoved) {
+      overlayManager.invalidate();
     }
     runtimeVisualsDirty.clear();
     if (!cameraMoved() && now > activeUntil && now - lastRenderAt < IDLE_RENDER_MS) return;
     lastRenderAt = now;
+
+    const overlayProjection = overlayManager.update({
+      scene: sceneDoc,
+      entries: meshEntries,
+      runtimeStates,
+      selectedIds,
+      tokens,
+      canEdit: canEdit(),
+      physicsRunning,
+      nowMs: now,
+    });
+
     renderer.render(threeScene, cameraRig.activeCamera);
 
     const w = renderer.domElement.clientWidth || width;
@@ -1086,7 +1303,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       !primaryObj.hidden && !primaryObj.locked && cameraRig.getState().mode === "orbit" ? editFrame(primaryEntry) : null;
 
     const badges: { id: string; badge: string; anchor: THREE.Vector3; selected: boolean }[] = [];
-    if (mode === "world") {
+    if (mode === "world" && overlayProjection.badges.length === 0) {
       for (const obj of sceneDoc.objects) {
         const badge = typeof obj.meta?.badge === "string" ? obj.meta.badge : null;
         if (!badge || obj.hidden) continue;
@@ -1104,7 +1321,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       }
     }
 
-    hud.updateFrame(cameraRig.activeCamera, w, h, primaryObj, frame, badges, tool === "rotate");
+    hud.updateFrame(cameraRig.activeCamera, w, h, primaryObj, frame, badges, tool === "rotate", overlayProjection);
   }
   rafId = requestAnimationFrame(renderFrame);
 
@@ -1296,6 +1513,18 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     setSensors(specs: readonly SensorSpec[]): void {
       sensors = specs;
       physics?.setSensors(sensors);
+    },
+
+    setOverlays(items: readonly WorldOverlayItem[], links: readonly WorldOverlayLink[] = []): void {
+      overlayManager.setOverlays(items, links);
+    },
+
+    setOverlayOptions(patch: Partial<WorldOverlayOptions>): void {
+      overlayManager.setOptions(patch);
+    },
+
+    getOverlayOptions(): WorldOverlayOptions {
+      return overlayManager.getOptions();
     },
 
     setObjectState(id: string, state: ObjectRuntimeState): void {
@@ -1566,6 +1795,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       rootEl.removeEventListener("keydown", onRootKeyDown);
       cameraRig.dispose();
       hud.dispose();
+      overlayManager.dispose();
       csgService.dispose();
       holeTexture?.dispose();
       for (const entry of meshEntries.values()) entry.screen?.dispose();

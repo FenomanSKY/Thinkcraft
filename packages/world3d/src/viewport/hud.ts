@@ -1,14 +1,18 @@
+// [Diubah oleh Gemini - 2026-12-06] Tambahkan badge klik sensor/connector, label sudut/jarak, dan handle visual interaktif di HUD SVG.
 // [Diubah oleh Codex - 2026-11-29] Ukuran rakitan conveyor mengikuti parameter Inspector
 // [Diubah oleh Codex - 2026-11-29] Handle ukuran, lift, rotasi, dan dimensi presisi pada HUD World dan Design.
 import * as THREE from "three";
 import type { AxisName, SceneObject } from "../scene-types.js";
 import { editPoint, objectSize, type EditAxis, type EditFrame, type EditHandle, type ResizeSides } from "./model-edit.js";
 import type { CameraStateSnapshot, ViewPreset } from "./camera-rig.js";
+import type { OverlayFrameProjection, OverlayHandleSpec } from "./overlays.js";
 
 export interface HudCallbacks {
   onViewPreset: (preset: ViewPreset) => void;
   onHandlePointerDown: (handle: EditHandle, event: PointerEvent) => void;
   onDimensionCommit: (id: string, axis: EditAxis, value: number) => void;
+  onOverlaySelect?: (objectId: string, event: MouseEvent) => void;
+  onOverlayHandlePointerDown?: (handle: OverlayHandleSpec, event: PointerEvent) => void;
 }
 
 const STYLE_ID = "rakit-world3d-hud-style";
@@ -310,6 +314,78 @@ const HUD_CSS = `/* [Diubah oleh Codex - 2026-11-29] Gaya HUD viewport @rakit/wo
 .rk3d-badge-text.active {
   fill: var(--accent, #efc376);
 }
+.rk3d-ov-badge {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.rk3d-ov-badge rect {
+  fill: var(--surface-1, #1b2323);
+  stroke: var(--line-strong, #52635b);
+  stroke-width: 1.15;
+  opacity: 0.94;
+}
+.rk3d-ov-badge.sensor rect {
+  stroke: var(--info, #4ee3cf);
+}
+.rk3d-ov-badge.connector rect {
+  stroke: #f59e0b;
+}
+.rk3d-ov-badge.active rect,
+.rk3d-ov-badge:hover rect {
+  stroke: #fb923c;
+  stroke-width: 1.65;
+  fill: var(--accent-wash, #41392b);
+}
+.rk3d-ov-badge text {
+  font: 600 9.5px var(--font-mono, Consolas, monospace);
+  fill: var(--text, #f0f2e9);
+  pointer-events: none;
+}
+.rk3d-ov-badge .rk3d-ov-sub {
+  font-weight: 500;
+  fill: var(--text-muted, #b1beb6);
+}
+.rk3d-ov-badge.active .rk3d-ov-sub {
+  fill: var(--accent, #efc376);
+}
+.rk3d-ov-readout rect {
+  fill: var(--surface-0, #131919);
+  stroke: var(--line-strong, #52635b);
+  stroke-width: 1;
+  opacity: 0.92;
+}
+.rk3d-ov-readout text {
+  font: 600 9.5px var(--font-mono, Consolas, monospace);
+  text-anchor: middle;
+  pointer-events: none;
+}
+.rk3d-ov-handle {
+  pointer-events: auto;
+  cursor: grab;
+}
+.rk3d-ov-handle[data-overlay-handle="pivot"] {
+  cursor: move;
+}
+.rk3d-ov-handle[data-overlay-handle="axis-cycle"] {
+  cursor: pointer;
+}
+.rk3d-ov-handle circle,
+.rk3d-ov-handle polygon,
+.rk3d-ov-handle rect {
+  stroke-width: 1.5;
+  transition: transform 90ms ease;
+}
+.rk3d-ov-handle:hover circle,
+.rk3d-ov-handle:hover polygon,
+.rk3d-ov-handle:hover rect {
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+.rk3d-ov-handle text {
+  font: 700 9px var(--font-mono, Consolas, monospace);
+  text-anchor: middle;
+  pointer-events: none;
+}
 `;
 
 function ensureHudStyles(): void {
@@ -344,11 +420,17 @@ export class ViewportHud {
   private readonly rulerSvg: SVGSVGElement;
   private readonly overlaySvg: SVGSVGElement;
   private readonly badgeLayer = svgEl("g");
+  private readonly readoutLayer = svgEl("g");
+  private readonly overlayHandleLayer = svgEl("g");
   private readonly handleLayer = svgEl("g");
   private readonly dimensionInput = document.createElement("input");
   private dimensionTarget: { id: string; axis: EditAxis } | null = null;
   private handleSignature = "";
+  private overlayHandleSignature = "";
+  private overlayBadgeSignature = "";
+  private overlayReadoutSignature = "";
   private activeHandle: EditHandle | null = null;
+  private activeOverlayHint: { x: number; y: number; text: string } | null = null;
 
   private mode: "world" | "design" = "world";
   private rulerVisible = true;
@@ -367,7 +449,7 @@ export class ViewportHud {
     this.element.className = "rk3d-hud";
 
     this.overlaySvg = svgEl("svg", { class: "rk3d-overlay-svg", "aria-label": "3D handles and callouts" });
-    this.overlaySvg.append(this.badgeLayer, this.handleLayer);
+    this.overlaySvg.append(this.badgeLayer, this.readoutLayer, this.overlayHandleLayer, this.handleLayer);
     this.dimensionInput.className = "rk3d-dimension-input";
     this.dimensionInput.type = "number";
     this.dimensionInput.min = "0.1";
@@ -566,6 +648,7 @@ export class ViewportHud {
     frame: EditFrame | null,
     badges: { id: string; badge: string; anchor: THREE.Vector3; selected: boolean }[],
     rotationFocus: boolean,
+    overlay?: OverlayFrameProjection | null,
   ): void {
     // 1. Mini axis triad (hanya mode world)
     if (this.mode === "world") {
@@ -600,40 +683,262 @@ export class ViewportHud {
       }
     }
 
-    // 2. Overlay SVG (binding callout badges di mode world, atau handle dimensi mm di mode design)
+    // 2. Overlay SVG (sensor/connector callouts, angle/laser readouts, interactive visual handles)
     this.overlaySvg.setAttribute("viewBox", `0 0 ${Math.max(1, width)} ${Math.max(1, height)}`);
-    this.badgeLayer.replaceChildren();
 
-    if (this.mode === "world" && badges.length > 0) {
-      for (const b of badges) {
-        const p = this.projectToPx(b.anchor, camera, width, height);
-        if (!p.visible) continue;
-        const ox = p.x - 44;
-        const oy = p.y - 34;
-        const cls = b.selected ? " active" : "";
-        this.badgeLayer.appendChild(
-          svgEl("path", {
-            class: `rk3d-badge-line${cls}`,
-            d: `M${p.x.toFixed(1)} ${p.y.toFixed(1)} L${(ox + 15).toFixed(1)} ${(oy + 10).toFixed(1)}`,
-          })
+    const clampPx = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+    const hasRichOverlays = Boolean(overlay && (overlay.badges.length > 0 || overlay.readouts.length > 0 || overlay.handles.length > 0));
+
+    if (hasRichOverlays && overlay) {
+      // Fan badges radially around their screen-space centroid so pills NEVER stack into a cluttered tower
+      // or cover the top simulation banner ("Stop the simulation to edit", top 42 px).
+      const handleObjectIds = new Set(overlay.handles.map((h) => h.objectId));
+      const projectedBadges = overlay.badges
+        .map((b) => ({ b, p: this.projectToPx(b.anchor, camera, width, height) }))
+        .filter(({ p }) => p.visible);
+
+      const badgeSig = JSON.stringify([
+        width,
+        height,
+        selectedObj?.id ?? "",
+        frame ? [Math.round(frame.center.x), Math.round(frame.center.y), Math.round(frame.center.z)] : null,
+        projectedBadges.map(({ b, p }) => [
+          b.id,
+          b.label,
+          b.detail ?? "",
+          b.liveColor ?? "",
+          b.selected ? 1 : 0,
+          Math.round(p.x * 2),
+          Math.round(p.y * 2),
+        ]),
+        overlay.readouts.map((r) => [r.id, r.text]),
+        overlay.handles.map((h) => h.kind),
+      ]);
+
+      if (badgeSig !== this.overlayBadgeSignature) {
+        this.overlayBadgeSignature = badgeSig;
+        this.badgeLayer.replaceChildren();
+        const cx = projectedBadges.reduce((acc, item) => acc + item.p.x, 0) / Math.max(1, projectedBadges.length);
+        const cy = projectedBadges.reduce((acc, item) => acc + item.p.y, 0) / Math.max(1, projectedBadges.length);
+
+        const placed: { x: number; y: number; w: number; h: number }[] = [];
+        // Reserve keep-out rectangles for readouts, 3D overlay handles, and selected object's edit handles
+        const obstacles: { x: number; y: number; w: number; h: number }[] = [];
+        for (const r of overlay.readouts) {
+          const rp = this.projectToPx(r.anchor, camera, width, height);
+          if (!rp.visible) continue;
+          const rw = Math.max(40, r.text.length * 6.0 + 16);
+          obstacles.push({ x: clampPx(rp.x, rw / 2 + 6, width - rw / 2 - 6), y: clampPx(rp.y, 14, height - 30), w: rw + 8, h: 26 });
+        }
+        for (const h of overlay.handles) {
+          const hp = this.projectToPx(h.anchor, camera, width, height);
+          if (!hp.visible) continue;
+          obstacles.push({ x: clampPx(hp.x, 18, width - 18), y: clampPx(hp.y, 18, height - 26), w: 68, h: 36 });
+        }
+        if (selectedObj && frame) {
+          const sp = this.projectToPx(frame.center, camera, width, height);
+          if (sp.visible) {
+            obstacles.push({ x: sp.x, y: sp.y, w: 174, h: 138 });
+          }
+        }
+
+        const minTopY = 50;
+        const maxBotY = Math.max(minTopY + 20, height - 42);
+
+        // Place left-to-right so horizontal spreading stays deterministic and readable
+        const ordered = [...projectedBadges].sort((a, b) => a.p.x - b.p.x);
+        for (const { b, p } of ordered) {
+          // When an object is selected with live 3D edit handles, keep its badge unobtrusive and tucked to the side
+          const hasOwnHandles = b.selected && handleObjectIds.has(b.objectId);
+          const head = b.badge ? `${b.badge} · ${b.label}` : b.label;
+          const sub = b.detail ?? "";
+          const compact = !b.selected && projectedBadges.length >= 4;
+          const textOneLine = sub ? `${head} · ${sub}` : head;
+          const pillW = compact
+            ? Math.min(185, Math.max(76, textOneLine.length * 5.6 + 22))
+            : Math.min(200, Math.max(88, Math.max(head.length * 5.9, sub.length * 5.5) + 22));
+          const pillH = compact || !sub ? 20 : 30;
+
+          // Fan radially outward from centroid so left sensors go left, right connectors go right
+          const dx = p.x - cx;
+          const dy = p.y - cy;
+          const radialX = dx < -12 ? -Math.min(130, pillW * 0.78) : dx > 12 ? Math.min(130, pillW * 0.78) : 0;
+          const radialY = hasOwnHandles ? -74 : dy > 14 ? 58 : -48;
+
+          let ox = clampPx(p.x + radialX, pillW / 2 + 12, width - pillW / 2 - 96);
+          let oy = clampPx(p.y + radialY, minTopY, maxBotY);
+
+          const collides = (tx: number, ty: number) =>
+            placed.some((r) => Math.abs(r.x - tx) < (r.w + pillW) * 0.5 + 6 && Math.abs(r.y - ty) < (r.h + pillH) * 0.5 + 5) ||
+            obstacles.some((r) => Math.abs(r.x - tx) < (r.w + pillW) * 0.5 + 4 && Math.abs(r.y - ty) < (r.h + pillH) * 0.5 + 4);
+
+          if (collides(ox, oy)) {
+            const stepY = pillH + 7;
+            const stepX = pillW * 0.72;
+            const candidates: [number, number][] = [
+              [ox - stepX, oy],
+              [ox + stepX, oy],
+              [ox, oy - stepY],
+              [ox, oy + stepY],
+              [ox - stepX, oy - stepY],
+              [ox + stepX, oy - stepY],
+              [ox - stepX, oy + stepY],
+              [ox + stepX, oy + stepY],
+              [ox - stepX * 1.45, oy],
+              [ox + stepX * 1.45, oy],
+              [ox, oy - 2 * stepY],
+              [ox, oy + 2 * stepY],
+              [ox - stepX, oy - 2 * stepY],
+              [ox + stepX, oy - 2 * stepY],
+              [ox - stepX, oy + 2 * stepY],
+              [ox + stepX, oy + 2 * stepY],
+              [ox, oy + 3 * stepY],
+              [ox, oy - 3 * stepY],
+            ];
+            for (const [cxTry, cyTry] of candidates) {
+              const tx = clampPx(cxTry, pillW / 2 + 12, width - pillW / 2 - 96);
+              const ty = clampPx(cyTry, minTopY, maxBotY);
+              if (!collides(tx, ty)) {
+                ox = tx;
+                oy = ty;
+                break;
+              }
+            }
+          }
+          placed.push({ x: ox, y: oy, w: pillW, h: pillH });
+
+          const cls = `rk3d-ov-badge ${b.category}${b.selected ? " active" : ""}`;
+          const lineCls = `rk3d-badge-line${b.selected ? " active" : ""}`;
+          const edgeY = oy < p.y ? oy + pillH * 0.5 : oy - pillH * 0.5;
+          this.badgeLayer.appendChild(
+            svgEl("path", {
+              class: lineCls,
+              d: `M${p.x.toFixed(1)} ${p.y.toFixed(1)} L${ox.toFixed(1)} ${edgeY.toFixed(1)}`,
+            }),
+          );
+          const g = svgEl("g", {
+            class: cls,
+            role: "button",
+            tabindex: "0",
+            "data-overlay-badge": b.id,
+            "data-object-id": b.objectId,
+            "aria-label": `${b.label}${sub ? ` ${sub}` : ""}`,
+          });
+          const left = ox - pillW / 2;
+          const top = oy - pillH / 2;
+          g.appendChild(svgEl("rect", { x: left.toFixed(1), y: top.toFixed(1), width: pillW.toFixed(1), height: pillH, rx: 5 }));
+
+          const dotColor = b.liveColor ?? (b.category === "sensor" ? "#4ee3cf" : b.category === "connector" ? "#f59e0b" : "#efc376");
+          g.appendChild(svgEl("circle", { cx: (left + 9).toFixed(1), cy: (top + 10).toFixed(1), r: 3.3, fill: dotColor }));
+
+          if (compact || !sub) {
+            const t1 = svgEl("text", { x: (left + 16.5).toFixed(1), y: (top + 13.3).toFixed(1) });
+            t1.textContent = textOneLine.length > 30 ? `${textOneLine.slice(0, 29)}…` : textOneLine;
+            g.appendChild(t1);
+          } else {
+            const t1 = svgEl("text", { x: (left + 16.5).toFixed(1), y: (top + 12.8).toFixed(1) });
+            t1.textContent = head;
+            g.appendChild(t1);
+            const t2 = svgEl("text", { class: "rk3d-ov-sub", x: (left + 16.5).toFixed(1), y: (top + 24.5).toFixed(1) });
+            t2.textContent = sub;
+            g.appendChild(t2);
+          }
+
+          g.addEventListener("pointerdown", (ev) => {
+            ev.stopPropagation();
+          });
+          g.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            this.callbacks.onOverlaySelect?.(b.objectId, ev);
+          });
+          this.badgeLayer.appendChild(g);
+        }
+      }
+
+      // Precision readout callouts at laser hit dots, angle needle tips, and slider endpoints (signature-cached!)
+      const projectedReadouts = overlay.readouts
+        .map((r) => ({ r, p: this.projectToPx(r.anchor, camera, width, height) }))
+        .filter(({ p }) => p.visible);
+      const readoutSig = JSON.stringify([
+        projectedReadouts.map(({ r, p }) => [r.id, r.text, r.color ?? "", Math.round(p.x * 2), Math.round(p.y * 2)]),
+        this.activeOverlayHint ? [this.activeOverlayHint.text, Math.round(this.activeOverlayHint.x), Math.round(this.activeOverlayHint.y)] : null,
+      ]);
+      if (readoutSig !== this.overlayReadoutSignature) {
+        this.overlayReadoutSignature = readoutSig;
+        this.readoutLayer.replaceChildren();
+        for (const { r, p } of projectedReadouts) {
+          const wBox = Math.max(36, r.text.length * 6.0 + 12);
+          const rx = clampPx(p.x, wBox / 2 + 6, width - wBox / 2 - 6);
+          const ry = clampPx(p.y, 14, height - 30);
+          const g = svgEl("g", { class: "rk3d-ov-readout", "data-overlay-readout": r.id });
+          const rect = svgEl("rect", { x: (rx - wBox / 2).toFixed(1), y: (ry - 9).toFixed(1), width: wBox.toFixed(1), height: 18, rx: 4 });
+          if (r.color) rect.setAttribute("stroke", r.color);
+          const t = svgEl("text", { x: rx.toFixed(1), y: (ry + 3.2).toFixed(1), fill: r.color ?? "var(--accent, #efc376)" });
+          t.textContent = r.text;
+          g.append(rect, t);
+          this.readoutLayer.appendChild(g);
+        }
+        if (this.activeOverlayHint) {
+          const hint = svgEl("g", { class: "rk3d-angle", "data-overlay": "overlay-hint" });
+          this.addPill(
+            hint,
+            this.activeOverlayHint.text,
+            clampPx(this.activeOverlayHint.x, 48, width - 48),
+            clampPx(this.activeOverlayHint.y - 22, 16, height - 24),
+          );
+          this.readoutLayer.appendChild(hint);
+        }
+      }
+
+      this.renderOverlayHandles(overlay.handles, camera, width, height);
+    } else {
+      this.overlayBadgeSignature = "";
+      this.overlayReadoutSignature = "";
+      this.badgeLayer.replaceChildren();
+      this.readoutLayer.replaceChildren();
+      this.overlayHandleLayer.replaceChildren();
+      this.overlayHandleSignature = "";
+      if (this.mode === "world" && badges.length > 0) {
+        for (const b of badges) {
+          const p = this.projectToPx(b.anchor, camera, width, height);
+          if (!p.visible) continue;
+          const ox = p.x - 44;
+          const oy = p.y - 34;
+          const cls = b.selected ? " active" : "";
+          this.badgeLayer.appendChild(
+            svgEl("path", {
+              class: `rk3d-badge-line${cls}`,
+              d: `M${p.x.toFixed(1)} ${p.y.toFixed(1)} L${(ox + 15).toFixed(1)} ${(oy + 10).toFixed(1)}`,
+            })
+          );
+          this.badgeLayer.appendChild(
+            svgEl("rect", {
+              class: `rk3d-badge-box${cls}`,
+              x: (ox - 16).toFixed(1),
+              y: (oy - 10).toFixed(1),
+              width: 32,
+              height: 20,
+              rx: 4,
+            })
+          );
+          const txt = svgEl("text", {
+            class: `rk3d-badge-text${cls}`,
+            x: ox.toFixed(1),
+            y: (oy + 3.5).toFixed(1),
+          });
+          txt.textContent = b.badge;
+          this.badgeLayer.appendChild(txt);
+        }
+      }
+      if (this.activeOverlayHint) {
+        const hint = svgEl("g", { class: "rk3d-angle", "data-overlay": "overlay-hint" });
+        this.addPill(
+          hint,
+          this.activeOverlayHint.text,
+          clampPx(this.activeOverlayHint.x, 48, width - 48),
+          clampPx(this.activeOverlayHint.y - 22, 16, height - 24),
         );
-        this.badgeLayer.appendChild(
-          svgEl("rect", {
-            class: `rk3d-badge-box${cls}`,
-            x: (ox - 16).toFixed(1),
-            y: (oy - 10).toFixed(1),
-            width: 32,
-            height: 20,
-            rx: 4,
-          })
-        );
-        const txt = svgEl("text", {
-          class: `rk3d-badge-text${cls}`,
-          x: ox.toFixed(1),
-          y: (oy + 3.5).toFixed(1),
-        });
-        txt.textContent = b.badge;
-        this.badgeLayer.appendChild(txt);
+        this.readoutLayer.appendChild(hint);
       }
     }
 
@@ -667,6 +972,120 @@ export class ViewportHud {
 
   setActiveHandle(handle: EditHandle | null): void {
     this.activeHandle = handle;
+  }
+
+  setActiveOverlayHint(hint: { x: number; y: number; text: string } | null): void {
+    this.activeOverlayHint = hint;
+  }
+
+  private renderOverlayHandles(handles: readonly OverlayHandleSpec[], camera: THREE.Camera, width: number, height: number): void {
+    if (handles.length === 0) {
+      if (this.overlayHandleLayer.childNodes.length) this.overlayHandleLayer.replaceChildren();
+      this.overlayHandleSignature = "";
+      return;
+    }
+    const projected = handles
+      .map((h) => ({ h, p: this.projectToPx(h.anchor, camera, width, height) }))
+      .filter(({ p }) => p.visible);
+
+    const sig = JSON.stringify(
+      projected.map(({ h, p }) => [h.itemId, h.kind, h.label, Math.round(p.x * 2), Math.round(p.y * 2)]),
+    );
+    if (sig === this.overlayHandleSignature) return;
+    this.overlayHandleSignature = sig;
+
+    const clampPx = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v));
+    this.overlayHandleLayer.replaceChildren();
+    for (const { h, p } of projected) {
+      const px = clampPx(p.x, 18, width - 18);
+      const py = clampPx(p.y, 18, height - 26);
+      const g = svgEl("g", {
+        class: "rk3d-ov-handle",
+        role: "button",
+        tabindex: "0",
+        "data-overlay-handle": h.kind,
+        "data-overlay-item": h.itemId,
+        "aria-label": h.label,
+        transform: `translate(${px.toFixed(1)} ${py.toFixed(1)})`,
+      });
+      if (h.kind === "angle-start" || h.kind === "angle-end") {
+        const fill = h.kind === "angle-start" ? "#f59e0b" : "#fb923c";
+        const textFill = "var(--accent, #fb923c)";
+        const pivPx = this.projectToPx(h.pivotWorld, camera, width, height);
+        const dx = px - pivPx.x;
+        const dy = py - pivPx.y;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const ox = (dx / len) * 32;
+        const oy = (dy / len) * 20;
+        g.append(
+          svgEl("circle", { r: 10, fill: "transparent" }),
+          svgEl("circle", { r: 6.5, fill, stroke: "var(--surface-0, #1b2323)" }),
+        );
+        const wLbl = Math.max(50, h.label.length * 5.8 + 10);
+        const pill = svgEl("rect", {
+          x: (ox - wLbl / 2).toFixed(1),
+          y: (oy - 7.5).toFixed(1),
+          width: wLbl.toFixed(1),
+          height: 15,
+          rx: 3.5,
+          fill: "var(--surface-1, #1b2323)",
+          stroke: textFill,
+        });
+        const txt = svgEl("text", { x: ox.toFixed(1), y: (oy + 3.2).toFixed(1), fill: textFill });
+        txt.textContent = h.label;
+        g.append(pill, txt);
+      } else if (h.kind === "pivot") {
+        g.append(
+          svgEl("circle", { r: 10, fill: "transparent" }),
+          svgEl("circle", { r: 6, fill: "#38bdf8", stroke: "var(--surface-0, #1b2323)" }),
+          svgEl("circle", { r: 2, fill: "#ffffff" }),
+        );
+      } else if (h.kind === "stroke" || h.kind === "range") {
+        const fill = h.kind === "range" ? "#2dd4bf" : "#f59e0b";
+        const textFill = h.kind === "range" ? "var(--info, #4ee3cf)" : "var(--accent, #f59e0b)";
+        g.append(
+          svgEl("circle", { r: 11, fill: "transparent" }),
+          svgEl("polygon", { points: "0,-7 7,0 0,7 -7,0", fill, stroke: "var(--surface-0, #1b2323)" }),
+        );
+        const wLbl = Math.max(54, h.label.length * 5.8 + 10);
+        const pill = svgEl("rect", {
+          x: (-wLbl / 2).toFixed(1),
+          y: 11,
+          width: wLbl.toFixed(1),
+          height: 15,
+          rx: 3.5,
+          fill: "var(--surface-1, #1b2323)",
+          stroke: textFill,
+        });
+        const txt = svgEl("text", { x: 0, y: 21.5, fill: textFill });
+        txt.textContent = h.label;
+        g.append(pill, txt);
+      } else if (h.kind === "axis-cycle") {
+        const wLbl = Math.max(48, (h.label.length + 2) * 5.8 + 10);
+        g.append(
+          svgEl("rect", {
+            x: (-wLbl / 2).toFixed(1),
+            y: -9,
+            width: wLbl.toFixed(1),
+            height: 18,
+            rx: 4,
+            fill: "var(--surface-1, #1b2323)",
+            stroke: "var(--info, #4ee3cf)",
+          }),
+        );
+        const txt = svgEl("text", { x: 0, y: 3.2, fill: "var(--info, #4ee3cf)" });
+        txt.textContent = `${h.label} ↻`;
+        g.append(txt);
+      }
+      g.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.closeDimensionEditor();
+        this.callbacks.onOverlayHandlePointerDown?.(h, ev);
+      });
+      this.overlayHandleLayer.appendChild(g);
+    }
   }
 
   closeDimensionEditor(): void {
