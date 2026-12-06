@@ -1,4 +1,5 @@
 <!-- [Diubah oleh Claude - 2026-11-30] Public README: features with real screenshots, PolyForm Noncommercial licence. -->
+<!-- [Diubah oleh Gemini - 2026-12-06] Add 3D Visual Overlays & Direct Adjust section and update v0.0.2 installer SHA-256. -->
 # Thinkcraft
 
 **Design it, wire it, code it, and watch it work, all in one place.**
@@ -107,6 +108,16 @@ sensor readings that the sketch sees. 28 part types have bindings, for example:
 
 ![Bindings: MPU6050 on a tilted box, RGB LED colouring a sphere, ultrasonic distance, LCD text on a panel](docs/img/bindings.png)
 
+### Visual overlays & direct 3D adjust
+
+Sensors, connectors, and their physical relationships are drawn right inside the 3D Sim Lab viewport so you can inspect and tune them visually:
+
+- **Sensors:** laser/ultrasonic beams with live surface-hit markers, TCS3200 colour cones, and load-cell weigh-plate highlights.
+- **Connectors & angles:** Tinkercad-style Axle Connector hubs, 3D angle protractor arcs (`Min`/`Max` sweep + live angle needle), linear actuator stroke tracks, and conveyor belt direction arrows.
+- **Direct visual adjust:** click any 3D overlay badge to select its object, drag the 3D protractor angle / stroke / pivot / range handles directly in the viewport, or fine-tune values in the Inspector's **Connector / Joint** and **Binding** sliders (every change supports Ctrl+Z / Ctrl+Y). Use the **Visual overlays** toolbar button to toggle categories on or off.
+
+![3D visual overlays for sensors, connectors, angle protractors, relationship links, and direct visual adjustment](docs/previews/thinkcraft-visual-overlays-preview.png)
+
 ### AI assistant that proposes, never overwrites
 
 Ask Claude Code or Codex (if installed on your computer) about the project. They read it through a built-in MCP
@@ -156,8 +167,8 @@ not a virus detection. Click **More info** → **Run anyway**.
 
 Before that, you can check the file:
 
-- **Hash:** `Get-FileHash .\Thinkcraft.Setup.0.0.1.exe -Algorithm SHA256` must print
-  `224f01074a9db08923760758e967b6a0fe1cfb55d7d7aa6342f813d271b8b4d7`.
+- **Hash:** `Get-FileHash .\Thinkcraft.Setup.0.0.2.exe -Algorithm SHA256` must print
+  `453d06c06fb6ca618741f70584b01c47280a6e3a2991161da4392beff59f9856`.
 - **What it does:** [SECURITY.md](SECURITY.md) lists every program it starts, every folder it writes and its network
   use (none: no telemetry, no update check, the window only talks to its own server on `127.0.0.1`). Each claim
   points to the code. You can ask an AI agent to check them; [AGENTS.md](AGENTS.md) tells it where to look.

@@ -1,4 +1,5 @@
 <!-- [Diubah oleh Claude - 2026-11-30] What the app does on your computer, how to verify the installer, how to report issues. -->
+<!-- [Diubah oleh Gemini - 2026-12-06] Add v0.0.2 Windows installer SHA-256 hash and network measurement verification. -->
 # Security
 
 Thinkcraft is a desktop app that runs entirely on your own computer. This page says exactly what it does on your
@@ -21,12 +22,13 @@ Every release lists the SHA-256 hash of its installer. GitHub also shows the has
 
 | Release | File | SHA-256 |
 |---|---|---|
+| v0.0.2 | `Thinkcraft.Setup.0.0.2.exe` (225,607,682 bytes) | `453d06c06fb6ca618741f70584b01c47280a6e3a2991161da4392beff59f9856` |
 | v0.0.1 | `Thinkcraft.Setup.0.0.1.exe` (225,540,043 bytes) | `224f01074a9db08923760758e967b6a0fe1cfb55d7d7aa6342f813d271b8b4d7` |
 
 Check the file you downloaded (PowerShell):
 
 ```powershell
-Get-FileHash "$env:USERPROFILE\Downloads\Thinkcraft.Setup.0.0.1.exe" -Algorithm SHA256
+Get-FileHash "$env:USERPROFILE\Downloads\Thinkcraft.Setup.0.0.2.exe" -Algorithm SHA256
 ```
 
 The hash must match exactly. If it does not, delete the file and do not run it.
@@ -42,7 +44,7 @@ The hash must match exactly. If it does not, delete the file and do not run it.
 - Links you click open in your normal browser, and only `http`/`https` links are opened.
 - The Arduino tools come inside the installer, so compiling needs no download. The Arduino CLI update check is
   switched off (`apps/server/src/arduino-env.ts`).
-- Measured on v0.0.1: the packaged app was started, a project was compiled and run, and the Assistant tab was opened.
+- Measured on v0.0.1 and v0.0.2: the packaged app was started, a project was compiled and run, and the Assistant tab was opened.
   Every TCP connection of Thinkcraft, `arduino-cli` and `avr-g++` was to `127.0.0.1`. There were no connections to
   the internet. Re-run the measurement with `node apps/desktop/test/network.e2e.mjs`.
 

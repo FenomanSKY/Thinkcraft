@@ -1,7 +1,7 @@
 {
   "name": "rakit-studio",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Local-first Arduino + 3D simulator: circuit, code and physical model in one project.",
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
