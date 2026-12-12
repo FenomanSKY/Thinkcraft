@@ -67,6 +67,7 @@ export type SimEvent =
 
 // ---------- Parts placed in a circuit ----------
 
+// [Diubah oleh Gemini - 2026-12-07] Tambah komponen pasif (resistor, capacitor, diode), WireSpec (waypoints/curved), dan rotasi layout untuk Circuit Editor bergaya Tinkercad.
 export type PartKind =
   | "arduino-uno"
   | "led"
@@ -113,7 +114,10 @@ export type PartKind =
   | "bmp280"
   | "mpu6050"
   | "tm1637"
-  | "ws2812";
+  | "ws2812"
+  | "resistor"
+  | "capacitor"
+  | "diode";
 
 export interface PartInstance {
   id: string; // unique in the project, e.g. "servo1"
@@ -125,6 +129,29 @@ export interface PartInstance {
 
 // ---------- Project file (Phase 2 writes it to disk) ----------
 
+export interface WireWaypoint {
+  x: number;
+  y: number;
+}
+
+export interface WireSpec {
+  id?: string;
+  from: string; // "partId.pin", "uno.D13", or "bb.e10"
+  to: string;
+  color?: string;
+  /** Custom bend waypoints in circuit canvas coordinates (Bebas Kabel mode). */
+  waypoints?: WireWaypoint[];
+  /** Smooth organic jumper curve when true; rounded orthogonal segments otherwise. */
+  curved?: boolean;
+}
+
+export interface LayoutPlacement {
+  x: number;
+  y: number;
+  /** Clockwise rotation in degrees (0, 90, 180, or 270). */
+  rot?: number;
+}
+
 export interface ProjectFile {
   format: "rakit-project";
   version: 1;
@@ -132,11 +159,11 @@ export interface ProjectFile {
   board: "arduino:avr:uno";
   sketch: string; // path relative to project folder, usually "sketch.ino"
   parts: PartInstance[];
-  wires: { from: string; to: string; color?: string }[]; // "partId.pin"
+  wires: WireSpec[];
   scene: string; // "scene.json"
   bindings: { partId: string; objectId: string; mapping: string; params?: Record<string, number> }[];
-  /** Circuit editor positions (px in the circuit canvas), keyed by part id. Optional; missing parts are auto-placed. */
-  layout?: Record<string, { x: number; y: number }>;
+  /** Circuit editor positions (px in the circuit canvas), keyed by part id ("uno", "breadboard", or partId). */
+  layout?: Record<string, LayoutPlacement>;
   /** Which code editor the sketch comes from: hand-written text (default) or Blockly blocks. */
   editor?: "text" | "blocks";
   /** Blockly workspace (Blockly.serialization.workspaces.save). In blocks mode the sketch is generated from it. */

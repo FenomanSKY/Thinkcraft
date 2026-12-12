@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah fitur Magnet snap/align 3D ala Tinkercad (center XY, edge flush, surface Z, Drop D, & panduan garis 3D).
 // [Diubah oleh Gemini - 2026-12-06] Integrasi overlay visual 3D sensor/connector/hubungan, klik badge, dan handle adjust langsung (sudut, pivot, stroke, range, arah sinar).
 // [Diubah oleh Codex - 2026-11-30] Antrikan perubahan runtime pada clock MCU dan perbarui visual sekali per frame.
 // [Diubah oleh Codex - 2026-11-30] Terapkan binding dan kirim sensor per substep MCU, perbarui pose visual sekali per frame.
@@ -19,6 +20,7 @@ import {
   type ObjectRole,
   type ObjectRuntimeState,
   type ParametricShapeKind,
+  type SceneCable,
   type SceneDoc,
   type SceneObject,
   type ShapeObject,
@@ -95,15 +97,31 @@ import {
   type WorldOverlayLink,
   type WorldOverlayOptions,
 } from "./viewport/overlays.js";
+import {
+  computeDropToSurfaceDeltaZ,
+  computeMagneticDragSnap,
+  computeMagnetSnapToTarget,
+  MagnetGuideOverlay,
+  type MagnetSnapMode,
+  type MagnetTarget,
+} from "./viewport/magnet.js";
+import {
+  autoRouteCableWaypoints,
+  resolveCableEndpoint,
+  WorldCableManager,
+  type CableRuntimeActivity,
+} from "./viewport/cables.js";
 
 export type WorldMode = "world" | "design";
-export type TransformTool = "select" | "translate" | "rotate";
+export type TransformTool = "select" | "translate" | "rotate" | "cable";
 
 export interface WorldOptions {
   mode?: WorldMode;
   units?: "mm";
   snapMm?: SnapStepMm;
   showRuler?: boolean;
+  /** Aktifkan fitur Magnet snap & align ala Tinkercad (bawaan true). */
+  magnet?: boolean;
   /** Aktifkan Web Worker CSG (bawaan true di browser). */
   useCsgWorker?: boolean;
 }
@@ -117,6 +135,10 @@ export interface WorldEvents {
   sensor: SensorEvent;
   /** Visual direct-manipulation adjustment emitted by dragging a 3D sensor or connector handle. */
   adjust: VisualAdjustEvent;
+  /** Emitted when Magnet snap mode is toggled (e.g. via M shortcut or API). */
+  magnetChange: boolean;
+  /** Emitted when a 3D cable is selected or deselected. */
+  cableSelect: string | null;
 }
 
 export interface WorldController {
@@ -133,6 +155,10 @@ export interface WorldController {
   getTool(): TransformTool;
   setSnap(snapMm: SnapStepMm): void;
   getSnap(): SnapStepMm;
+  setMagnetEnabled(enabled: boolean): void;
+  isMagnetEnabled(): boolean;
+  dropToSurface(ids?: string[]): void;
+  magnetSnap(ids: string[], mode: MagnetSnapMode): void;
   setRulerVisible(visible: boolean): void;
   setEditingEnabled(enabled: boolean): void;
   workplanePoint(clientX?: number, clientY?: number): Vec3 | null;
@@ -149,6 +175,16 @@ export interface WorldController {
   setOverlays(items: readonly WorldOverlayItem[], links?: readonly WorldOverlayLink[]): void;
   setOverlayOptions(patch: Partial<WorldOverlayOptions>): void;
   getOverlayOptions(): WorldOverlayOptions;
+  selectCable(id: string | null): void;
+  getSelectedCable(): string | null;
+  addCable(cable: Omit<SceneCable, "id"> & { id?: string }): SceneCable | null;
+  updateCable(id: string, patch: Partial<Omit<SceneCable, "id">>): SceneCable | null;
+  removeCable(id: string): void;
+  autoWireBindings(
+    bindings: readonly { partId: string; objectId: string; mapping: string }[],
+    hubObjectId?: string,
+  ): SceneCable[];
+  setCableActivity(activity: CableRuntimeActivity): void;
 
   /** Run Rapier physics (dynamic bodies fall/roll, kinematic bodies follow runtime state). */
   setPhysicsRunning(running: boolean): void;
@@ -218,8 +254,12 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   let mode: WorldMode = opts.mode ?? "world";
   let tool: TransformTool = "translate";
   let snapMm: SnapStepMm = opts.snapMm && VALID_SNAPS.has(opts.snapMm) ? opts.snapMm : 1;
+  let magnetEnabled = opts.magnet ?? true;
   let sceneDoc: SceneDoc = createEmptySceneDoc(snapMm);
   let selectedIds: string[] = [];
+  let selectedCableId: string | null = null;
+  let cableStartObjectId: string | null = null;
+  let cableActivity: CableRuntimeActivity = {};
   let disposed = false;
 
   const listeners: { [K in keyof WorldEvents]: Set<(payload: WorldEvents[K]) => void> } = {
@@ -229,6 +269,8 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     error: new Set(),
     sensor: new Set(),
     adjust: new Set(),
+    magnetChange: new Set(),
+    cableSelect: new Set(),
   };
 
   function emit<K extends keyof WorldEvents>(event: K, payload: WorldEvents[K]): void {
@@ -314,6 +356,12 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
 
   const overlayManager = new WorldOverlayManager();
   threeScene.add(overlayManager.group);
+
+  const magnetGuideOverlay = new MagnetGuideOverlay();
+  threeScene.add(magnetGuideOverlay.group);
+
+  const cableManager = new WorldCableManager();
+  threeScene.add(cableManager.group);
 
   let holeTexture = createHoleStripeTexture(tokens.info, tokens.isLight ? "#d7ebea" : "#223b3b");
 
@@ -417,7 +465,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   const canvas = renderer.domElement;
   canvas.dataset.tool = tool;
   const preview = new Map<string, SceneObject>();
-  let pendingBody: { event: PointerEvent; id?: string; point?: THREE.Vector3 } | null = null;
+  let pendingBody: { event: PointerEvent; id?: string; cableId?: string; point?: THREE.Vector3 } | null = null;
   let gesture: {
     pointerId: number;
     label: string;
@@ -478,6 +526,8 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     hud.setActiveHandle(null);
     hud.setActiveOverlayHint(null);
     overlayManager.setPreview(null);
+    cableManager.setWaypointPreview(null);
+    magnetGuideOverlay.clear();
     if (active.onFinish) {
       active.onFinish(commit && canEdit());
       return;
@@ -525,7 +575,29 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
           updated = anchoredSize(start, entry, frame, size, anchor);
         } else if (handle.type === "lift") {
           const delta = Math.abs(first.direction.z) > 0.985 ? verticalFallback() : liftDelta(first, ray, top);
-          if (Math.abs(delta) > 1e-7) updated.transform.position[2] = snapValue(start.transform.position[2] + delta, snapMm);
+          if (Math.abs(delta) > 1e-7) {
+            let nextZ = snapValue(start.transform.position[2] + delta, snapMm);
+            if (magnetEnabled && !move.altKey) {
+              const baseBounds = getWorldBoundsForObj(start);
+              const dzBase = nextZ - start.transform.position[2];
+              const shiftedBounds: BoundingBox3 = {
+                min: [baseBounds.min[0], baseBounds.min[1], baseBounds.min[2] + dzBase],
+                max: [baseBounds.max[0], baseBounds.max[1], baseBounds.max[2] + dzBase],
+                size: [...baseBounds.size],
+                center: [baseBounds.center[0], baseBounds.center[1], baseBounds.center[2] + dzBase],
+              };
+              const targets = collectMagnetTargets(new Set([start.id]));
+              const snapRes = computeMagneticDragSnap(shiftedBounds, targets, { axes: ["z"] });
+              nextZ = Number((nextZ + snapRes.correction[2]).toFixed(4));
+              magnetGuideOverlay.setGuides(snapRes.guides);
+              const rect = canvas.getBoundingClientRect();
+              hud.setActiveOverlayHint(snapRes.summary ? { x: move.clientX - rect.left, y: move.clientY - rect.top, text: snapRes.summary } : null);
+            } else {
+              magnetGuideOverlay.clear();
+              hud.setActiveOverlayHint(null);
+            }
+            updated.transform.position[2] = nextZ;
+          }
         } else {
           const dx = move.clientX - previous.clientX;
           const dy = move.clientY - previous.clientY;
@@ -681,6 +753,65 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
           (commit) => {
             if (!commit || !changed) return;
             emit("adjust", { kind: "binding-range", bindingIndex: h.bindingIndex, objectId: h.objectId, rangeMm });
+          },
+        );
+        return;
+      }
+
+      if (h.kind === "cable-add-waypoint") {
+        const cable = (sceneDoc.cables ?? []).find((c) => c.id === h.cableId);
+        if (!cable) return;
+        const nextWps = cable.waypoints.map((w) => [...w] as Vec3);
+        nextWps.splice(h.insertIndex, 0, [...h.position] as Vec3);
+        controller.updateCable(cable.id, { waypoints: nextWps });
+        return;
+      }
+
+      if (h.kind === "cable-waypoint") {
+        const cable = (sceneDoc.cables ?? []).find((c) => c.id === h.cableId);
+        if (!cable) return;
+        const firstRay = rayAt(e);
+        const planeNormal = movementPlane(firstRay);
+        const startPt = planePoint(firstRay, planeNormal, h.anchor, 0.045) ?? h.anchor.clone();
+        let nextPos: Vec3 = [...h.position];
+        let changed = false;
+        beginGesture(
+          e,
+          "Move cable waypoint",
+          (move) => {
+            if (move.altKey) {
+              const dz = screenVerticalDelta(cameraRig.activeCamera, h.anchor, e.clientY - move.clientY, canvas.clientHeight);
+              nextPos = [
+                h.position[0],
+                h.position[1],
+                Math.max(1, snapValue(h.position[2] + dz, snapMm)),
+              ];
+            } else {
+              const pt = planePoint(rayAt(move), planeNormal, startPt, 0.045);
+              if (!pt) return;
+              const d = pt.sub(startPt);
+              nextPos = [
+                snapValue(h.position[0] + d.x, snapMm),
+                snapValue(h.position[1] + d.y, snapMm),
+                h.position[2],
+              ];
+            }
+            changed = true;
+            cableManager.setWaypointPreview({ cableId: h.cableId, waypointIndex: h.waypointIndex, pos: nextPos });
+            const p = hintPos(move);
+            hud.setActiveOverlayHint({
+              x: p.x,
+              y: p.y,
+              text: `Bend ${h.waypointIndex + 1}: ${nextPos.join(", ")} mm (Alt=Z)`,
+            });
+          },
+          (commit) => {
+            cableManager.setWaypointPreview(null);
+            if (!commit || !changed) return;
+            const cur = (sceneDoc.cables ?? []).find((c) => c.id === h.cableId);
+            if (!cur) return;
+            const nextWps = cur.waypoints.map((w, idx) => (idx === h.waypointIndex ? [...nextPos] as Vec3 : [...w] as Vec3));
+            controller.updateCable(cur.id, { waypoints: nextWps });
           },
         );
         return;
@@ -1008,9 +1139,14 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       selectedIds = filteredSel;
       emit("select", [...selectedIds]);
     }
+    if (selectedCableId && !(sceneDoc.cables ?? []).some((c) => c.id === selectedCableId)) {
+      selectedCableId = null;
+      emit("cableSelect", null);
+    }
 
     rebuildSelectionHighlights();
     overlayManager.invalidate();
+    cableManager.invalidate();
   }
 
   function computeEntryWorldBox(entry: SceneMeshEntry): THREE.Box3 {
@@ -1041,21 +1177,61 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   }
 
   // ---------- Seleksi dan drag pada bidang XY ----------
+  function showCableSelection(cableId: string | null): void {
+    if (selectedCableId === cableId) return;
+    selectedCableId = cableId;
+    if (cableId !== null && selectedIds.length > 0) {
+      selectedIds = [];
+      rebuildSelectionHighlights();
+      emit("select", []);
+    }
+    cableManager.invalidate();
+    emit("cableSelect", selectedCableId);
+  }
+
   function showSelection(ids: string[]): void {
+    if (ids.length > 0 && selectedCableId !== null) {
+      selectedCableId = null;
+      cableManager.invalidate();
+      emit("cableSelect", null);
+    }
     if (selectedIds.length === ids.length && selectedIds.every((id, i) => id === ids[i])) return;
     selectedIds = ids;
     rebuildSelectionHighlights();
     emit("select", [...selectedIds]);
   }
 
+  function findTrayRouteHints(): { trayY?: number; trayZ?: number } {
+    const tray = sceneDoc.objects.find((o) => !o.hidden && /cable.?tray|raceway|conduit/i.test(o.id + " " + o.name));
+    if (!tray) return {};
+    const b = getWorldBoundsForObj(tray);
+    return { trayY: b.center[1], trayZ: b.max[2] - 2 };
+  }
+
   function onCanvasPointerDown(e: PointerEvent): void {
     if (e.button !== 0 || gesture || pendingBody || cameraRig.getState().mode === "fly") return;
     rootEl.focus({ preventScroll: true });
+    const ray = rayAt(e);
     const raycaster = new THREE.Raycaster();
-    raycaster.ray.copy(rayAt(e));
+    raycaster.ray.copy(ray);
     objectsRoot.updateMatrixWorld(true);
     const pickables = [...meshEntries.values()].filter((entry) => entry.pivot.visible).map((entry) => entry.mesh);
     const hit = raycaster.intersectObjects(pickables, false)[0];
+    const hitCableId = tool !== "cable" ? cableManager.pickCable(ray) : null;
+    if (hitCableId && !hit) {
+      pendingBody = { event: e, cableId: hitCableId };
+      return;
+    }
+    // If both cable and object are hit, check if cable is closer to camera
+    if (hitCableId && hit) {
+      const rcCbl = new THREE.Raycaster();
+      rcCbl.ray.copy(ray);
+      const cHit = rcCbl.intersectObjects(cableManager.group.children, true)[0];
+      if (cHit && cHit.distance <= hit.distance + 4) {
+        pendingBody = { event: e, cableId: hitCableId };
+        return;
+      }
+    }
     pendingBody = { event: e, id: hit?.object.userData.objectId as string | undefined, point: hit?.point };
   }
 
@@ -1070,11 +1246,14 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       Math.hypot(e.clientX - pending.event.clientX, e.clientY - pending.event.clientY) < 4) return;
     pendingBody = null;
     const hit = sceneDoc.objects.find((obj) => obj.id === pending.id);
-    if (!canEdit() || !hit || hit.locked || !pending.point) return;
+    if (!canEdit() || tool === "cable" || !hit || hit.locked || !pending.point) return;
     if (!selectedIds.includes(hit.id)) showSelection([hit.id]);
     const start = pending.point;
     const normal = movementPlane(rayAt(pending.event));
     const moved = sceneDoc.objects.filter((obj) => selectedIds.includes(obj.id) && !obj.locked && !obj.hidden);
+    const movedIds = new Set(moved.map((m) => m.id));
+    const startUnionBounds = unionWorldBounds(moved);
+    const magnetTargets = collectMagnetTargets(movedIds);
     beginGesture(pending.event, `Move ${moved.length > 1 ? moved.length + " objects" : hit.name}`, (move) => {
       const point = planePoint(rayAt(move), normal, start, 0.045);
       if (!point) return;
@@ -1087,6 +1266,30 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
         useY && Math.abs(delta.y) > 1e-7 ? snapValue(y + delta.y, snapMm) - y : 0,
         0,
       );
+      if (magnetEnabled && !move.altKey && startUnionBounds && magnetTargets.length > 0) {
+        const candBounds: BoundingBox3 = {
+          min: [startUnionBounds.min[0] + delta.x, startUnionBounds.min[1] + delta.y, startUnionBounds.min[2]],
+          max: [startUnionBounds.max[0] + delta.x, startUnionBounds.max[1] + delta.y, startUnionBounds.max[2]],
+          size: [...startUnionBounds.size],
+          center: [startUnionBounds.center[0] + delta.x, startUnionBounds.center[1] + delta.y, startUnionBounds.center[2]],
+        };
+        const activeAxes: AxisName[] = [];
+        if (useX) activeAxes.push("x");
+        if (useY) activeAxes.push("y");
+        const snapRes = computeMagneticDragSnap(candBounds, magnetTargets, {
+          axes: activeAxes,
+          autoSurfaceZ: true,
+        });
+        delta.x += snapRes.correction[0];
+        delta.y += snapRes.correction[1];
+        delta.z += snapRes.correction[2];
+        magnetGuideOverlay.setGuides(snapRes.guides);
+        const rect = canvas.getBoundingClientRect();
+        hud.setActiveOverlayHint(snapRes.summary ? { x: move.clientX - rect.left, y: move.clientY - rect.top, text: snapRes.summary } : null);
+      } else {
+        magnetGuideOverlay.clear();
+        hud.setActiveOverlayHint(null);
+      }
       for (const obj of moved) {
         const updated = copyForPreview(obj);
         shifted(updated, delta);
@@ -1106,9 +1309,67 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     if (!pending || pending.event.pointerId !== e.pointerId) return;
     pendingBody = null;
     if (Math.hypot(e.clientX - pending.event.clientX, e.clientY - pending.event.clientY) >= 4) return;
-    const { id } = pending;
+    const { id, cableId } = pending;
+    if (tool === "cable" && canEdit()) {
+      if (!id) {
+        cableStartObjectId = null;
+        hud.setActiveOverlayHint(null);
+        return;
+      }
+      if (!cableStartObjectId) {
+        cableStartObjectId = id;
+        const fromObj = sceneDoc.objects.find((o) => o.id === id);
+        const rect = canvas.getBoundingClientRect();
+        hud.setActiveOverlayHint({
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          text: `Cable from ${fromObj?.name ?? id} -> click target (Esc cancel)`,
+        });
+        showSelection([id]);
+        return;
+      }
+      if (cableStartObjectId === id) {
+        cableStartObjectId = null;
+        hud.setActiveOverlayHint(null);
+        return;
+      }
+      const fromId = cableStartObjectId;
+      cableStartObjectId = null;
+      hud.setActiveOverlayHint(null);
+      const fromObj = sceneDoc.objects.find((o) => o.id === fromId);
+      const toObj = sceneDoc.objects.find((o) => o.id === id);
+      if (fromObj && toObj) {
+        const startPt = resolveCableEndpoint(fromObj, meshEntries.get(fromObj.id));
+        const endPt = resolveCableEndpoint(toObj, meshEntries.get(toObj.id));
+        const wps = autoRouteCableWaypoints(
+          [startPt.x, startPt.y, startPt.z],
+          [endPt.x, endPt.y, endPt.z],
+          findTrayRouteHints(),
+        );
+        const palette = ["#38bdf8", "#f59e0b", "#22c55e", "#ef4444", "#a855f7", "#eab308"];
+        const color = palette[(sceneDoc.cables?.length ?? 0) % palette.length]!;
+        const created = controller.addCable({
+          label: `${fromObj.name} -> ${toObj.name}`,
+          fromObjectId: fromId,
+          toObjectId: id,
+          waypoints: wps,
+          color,
+          routing: "orthogonal",
+          radiusMm: 1.8,
+        });
+        if (created) showCableSelection(created.id);
+      }
+      return;
+    }
+    if (cableId) {
+      showCableSelection(cableId);
+      return;
+    }
     if (!id) {
-      if (!e.shiftKey) showSelection([]);
+      if (!e.shiftKey) {
+        showSelection([]);
+        showCableSelection(null);
+      }
     } else if (e.shiftKey) {
       showSelection(selectedIds.includes(id) ? selectedIds.filter((key) => key !== id) : [...selectedIds, id]);
     } else {
@@ -1135,7 +1396,11 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Escape") finishGesture(false);
+    if (e.key === "Escape") {
+      finishGesture(false);
+      cableStartObjectId = null;
+      hud.setActiveOverlayHint(null);
+    }
     const k = e.key.toLowerCase();
     if (k === "v") {
       controller.setTool("select");
@@ -1143,6 +1408,16 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       controller.setTool("translate");
     } else if (k === "r") {
       controller.setTool("rotate");
+    } else if (k === "c") {
+      controller.setTool("cable");
+    } else if (k === "m") {
+      controller.setMagnetEnabled(!magnetEnabled);
+    } else if (k === "d" && selectedIds.length > 0) {
+      e.preventDefault();
+      controller.dropToSurface([...selectedIds]);
+    } else if ((k === "delete" || k === "backspace") && selectedCableId && selectedIds.length === 0) {
+      e.preventDefault();
+      controller.removeCable(selectedCableId);
     } else if ((k === "delete" || k === "backspace") && selectedIds.length > 0) {
       e.preventDefault();
       controller.remove([...selectedIds]);
@@ -1289,6 +1564,18 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       physicsRunning,
       nowMs: now,
     });
+    const cableHandles = cableManager.update({
+      scene: sceneDoc,
+      entries: meshEntries,
+      selectedCableId,
+      canEdit: canEdit(),
+      physicsRunning,
+      nowMs: now,
+      activity: cableActivity,
+    });
+    const combinedProjection = cableHandles.length > 0
+      ? { ...overlayProjection, handles: [...overlayProjection.handles, ...cableHandles] }
+      : overlayProjection;
 
     renderer.render(threeScene, cameraRig.activeCamera);
 
@@ -1321,7 +1608,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       }
     }
 
-    hud.updateFrame(cameraRig.activeCamera, w, h, primaryObj, frame, badges, tool === "rotate", overlayProjection);
+    hud.updateFrame(cameraRig.activeCamera, w, h, primaryObj, frame, badges, tool === "rotate", combinedProjection);
   }
   rafId = requestAnimationFrame(renderFrame);
 
@@ -1344,6 +1631,34 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     }
     const worldMesh = transformNormalizedMesh(getSyncFallbackNormalizedMesh(obj), obj.dimensions, obj.transform);
     return computeBounds(worldMesh.positions);
+  }
+
+  function collectMagnetTargets(excludeIds: ReadonlySet<string>): MagnetTarget[] {
+    const out: MagnetTarget[] = [];
+    for (const obj of sceneDoc.objects) {
+      if (excludeIds.has(obj.id) || obj.hidden || obj.role === "hole") continue;
+      out.push({ id: obj.id, name: obj.name, bounds: getWorldBoundsForObj(obj) });
+    }
+    return out;
+  }
+
+  function unionWorldBounds(objs: readonly SceneObject[]): BoundingBox3 | null {
+    if (objs.length === 0) return null;
+    const min: Vec3 = [Infinity, Infinity, Infinity];
+    const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+    for (const obj of objs) {
+      const b = getWorldBoundsForObj(obj);
+      for (let i = 0; i < 3; i++) {
+        min[i] = Math.min(min[i]!, b.min[i]!);
+        max[i] = Math.max(max[i]!, b.max[i]!);
+      }
+    }
+    return {
+      min,
+      max,
+      size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+      center: [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5],
+    };
   }
 
   const controller: WorldController = {
@@ -1397,6 +1712,10 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
 
     setTool(nextTool: TransformTool): void {
       tool = nextTool;
+      if (nextTool !== "cable") {
+        cableStartObjectId = null;
+        hud.setActiveOverlayHint(null);
+      }
       canvas.dataset.tool = nextTool;
     },
 
@@ -1416,6 +1735,112 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       return snapMm;
     },
 
+    setMagnetEnabled(enabled: boolean): void {
+      const next = Boolean(enabled);
+      if (magnetEnabled === next) return;
+      magnetEnabled = next;
+      if (!magnetEnabled) {
+        magnetGuideOverlay.clear();
+        hud.setActiveOverlayHint(null);
+      }
+      emit("magnetChange", magnetEnabled);
+    },
+
+    isMagnetEnabled(): boolean {
+      return magnetEnabled;
+    },
+
+    dropToSurface(ids?: string[]): void {
+      if (!canEdit()) return;
+      const targetIds = ids && ids.length > 0 ? ids : selectedIds;
+      const movable = sceneDoc.objects.filter((o) => targetIds.includes(o.id) && !o.locked && !o.hidden);
+      if (movable.length === 0) return;
+      const exclude = new Set(movable.map((o) => o.id));
+      const targets = collectMagnetTargets(exclude);
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      let changed = false;
+      for (const obj of nextDoc.objects) {
+        if (!exclude.has(obj.id)) continue;
+        const b = getWorldBoundsForObj(obj);
+        const dz = computeDropToSurfaceDeltaZ(b, targets);
+        if (Math.abs(dz) > 1e-4) {
+          obj.transform.position[2] = Number((obj.transform.position[2] + dz).toFixed(4));
+          changed = true;
+        }
+      }
+      if (changed) {
+        commitMutation(movable.length === 1 ? `Drop ${movable[0]!.name} to surface` : `Drop ${movable.length} objects to surface`, nextDoc);
+      }
+    },
+
+    magnetSnap(ids: string[], snapMode: MagnetSnapMode): void {
+      if (!canEdit()) return;
+      const targetIds = ids.length > 0 ? ids : selectedIds;
+      const selectedObjs = targetIds
+        .map((id) => sceneDoc.objects.find((o) => o.id === id))
+        .filter((o): o is SceneObject => Boolean(o && !o.hidden));
+      if (selectedObjs.length === 0) return;
+
+      // Single selection: snap against the nearest supporting surface beneath (or closest object)
+      if (selectedObjs.length === 1) {
+        const obj = selectedObjs[0]!;
+        if (obj.locked) return;
+        const movingBounds = getWorldBoundsForObj(obj);
+        const targets = collectMagnetTargets(new Set([obj.id]));
+        // Prefer the highest overlapping support beneath, otherwise closest object in XY
+        let anchor: MagnetTarget | null = null;
+        let bestScore = Infinity;
+        for (const t of targets) {
+          const overlap =
+            movingBounds.max[0] > t.bounds.min[0] &&
+            movingBounds.min[0] < t.bounds.max[0] &&
+            movingBounds.max[1] > t.bounds.min[1] &&
+            movingBounds.min[1] < t.bounds.max[1];
+          const xyDist = Math.hypot(t.bounds.center[0] - movingBounds.center[0], t.bounds.center[1] - movingBounds.center[1]);
+          const score = overlap ? -1000 + Math.abs(t.bounds.max[2] - movingBounds.min[2]) : xyDist;
+          if (score < bestScore) {
+            bestScore = score;
+            anchor = t;
+          }
+        }
+        if (!anchor) return;
+        const delta = computeMagnetSnapToTarget(movingBounds, anchor.bounds, snapMode);
+        if (delta.every((v) => Math.abs(v) < 1e-4)) return;
+        const nextDoc = cloneSceneDoc(sceneDoc);
+        const editObj = nextDoc.objects.find((o) => o.id === obj.id);
+        if (!editObj) return;
+        editObj.transform.position = [
+          Number((editObj.transform.position[0] + delta[0]).toFixed(4)),
+          Number((editObj.transform.position[1] + delta[1]).toFixed(4)),
+          Number((editObj.transform.position[2] + delta[2]).toFixed(4)),
+        ];
+        commitMutation(`Magnet snap ${obj.name} (${snapMode})`, nextDoc);
+        return;
+      }
+
+      // Multi-selection: last selected object is the anchor; earlier unlocked objects snap to it
+      const anchorObj = selectedObjs.at(-1)!;
+      const anchorBounds = getWorldBoundsForObj(anchorObj);
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      let changed = false;
+      for (const obj of selectedObjs.slice(0, -1)) {
+        if (obj.locked) continue;
+        const delta = computeMagnetSnapToTarget(getWorldBoundsForObj(obj), anchorBounds, snapMode);
+        if (delta.every((v) => Math.abs(v) < 1e-4)) continue;
+        const editObj = nextDoc.objects.find((o) => o.id === obj.id);
+        if (!editObj) continue;
+        editObj.transform.position = [
+          Number((editObj.transform.position[0] + delta[0]).toFixed(4)),
+          Number((editObj.transform.position[1] + delta[1]).toFixed(4)),
+          Number((editObj.transform.position[2] + delta[2]).toFixed(4)),
+        ];
+        changed = true;
+      }
+      if (changed) {
+        commitMutation(`Magnet snap (${snapMode}) to ${anchorObj.name}`, nextDoc);
+      }
+    },
+
     setRulerVisible(visible: boolean): void {
       hud.setRulerVisible(visible);
     },
@@ -1432,6 +1857,26 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       const y = clientY ?? rect.top + rect.height / 2;
       if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
       const ray = pointerRay(cameraRig.activeCamera, rect, x, y);
+      // With Magnet ON during pointer drop, land directly onto a hovered top surface if pointer strikes one
+      if (magnetEnabled && clientX !== undefined && clientY !== undefined) {
+        const rc = new THREE.Raycaster();
+        rc.ray.copy(ray);
+        objectsRoot.updateMatrixWorld(true);
+        const pickables = [...meshEntries.values()]
+          .filter((entry) => entry.pivot.visible)
+          .map((entry) => entry.mesh);
+        const surfHit = rc.intersectObjects(pickables, false)[0];
+        if (surfHit && surfHit.face) {
+          const worldNormal = surfHit.face.normal.clone().transformDirection(surfHit.object.matrixWorld).normalize();
+          if (worldNormal.z > 0.5) {
+            return [
+              snapValue(surfHit.point.x, snapMm),
+              snapValue(surfHit.point.y, snapMm),
+              Number(surfHit.point.z.toFixed(2)),
+            ];
+          }
+        }
+      }
       const normal = movementPlane(ray);
       const hit = planePoint(ray, normal, normal === VERTICAL ? new THREE.Vector3() : cameraRig.orbit.target);
       if (hit) return [snapValue(hit.x, snapMm), snapValue(hit.y, snapMm), 0];
@@ -1521,10 +1966,164 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
 
     setOverlayOptions(patch: Partial<WorldOverlayOptions>): void {
       overlayManager.setOptions(patch);
+      const optsNow = overlayManager.getOptions();
+      cableManager.setVisible(optsNow.visible && optsNow.cables !== false);
     },
 
     getOverlayOptions(): WorldOverlayOptions {
       return overlayManager.getOptions();
+    },
+
+    selectCable(id: string | null): void {
+      if (id && !(sceneDoc.cables ?? []).some((c) => c.id === id)) {
+        showCableSelection(null);
+        return;
+      }
+      showCableSelection(id);
+    },
+
+    getSelectedCable(): string | null {
+      return selectedCableId;
+    },
+
+    addCable(cable: Omit<SceneCable, "id"> & { id?: string }): SceneCable | null {
+      if (!canEdit()) return null;
+      const fromExists = sceneDoc.objects.some((o) => o.id === cable.fromObjectId);
+      const toExists = sceneDoc.objects.some((o) => o.id === cable.toObjectId);
+      if (!fromExists || !toExists) return null;
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      const created: SceneCable = {
+        ...structuredClone(cable),
+        id: cable.id ?? generateObjectId("cbl"),
+        waypoints: cable.waypoints.map((w) => [...w] as Vec3),
+        radiusMm: cable.radiusMm ?? 1.8,
+        routing: cable.routing ?? "orthogonal",
+      };
+      nextDoc.cables = [...(nextDoc.cables ?? []), created];
+      commitMutation(`Add cable ${created.label ?? created.id}`, nextDoc);
+      return structuredClone(created);
+    },
+
+    updateCable(id: string, patch: Partial<Omit<SceneCable, "id">>): SceneCable | null {
+      if (!canEdit()) return null;
+      const idx = (sceneDoc.cables ?? []).findIndex((c) => c.id === id);
+      if (idx < 0) return null;
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      const cur = nextDoc.cables![idx]!;
+      const updated: SceneCable = {
+        ...cur,
+        ...structuredClone(patch),
+        id: cur.id,
+      };
+      nextDoc.cables![idx] = updated;
+      commitMutation(`Edit cable ${updated.label ?? updated.id}`, nextDoc);
+      return structuredClone(updated);
+    },
+
+    removeCable(id: string): void {
+      if (!canEdit()) return;
+      const existing = sceneDoc.cables ?? [];
+      if (!existing.some((c) => c.id === id)) return;
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      const remaining = (nextDoc.cables ?? []).filter((c) => c.id !== id);
+      if (remaining.length > 0) nextDoc.cables = remaining;
+      else delete nextDoc.cables;
+      if (selectedCableId === id) {
+        selectedCableId = null;
+        emit("cableSelect", null);
+      }
+      commitMutation("Remove cable", nextDoc);
+    },
+
+    autoWireBindings(
+      bindings: readonly { partId: string; objectId: string; mapping: string }[],
+      hubObjectId?: string,
+    ): SceneCable[] {
+      if (!canEdit()) return [];
+      const hub =
+        (hubObjectId ? sceneDoc.objects.find((o) => o.id === hubObjectId) : undefined) ??
+        sceneDoc.objects.find((o) => !o.hidden && /control.?box|controller|plc|arduino/i.test(o.id + " " + o.name));
+      const trayHints = findTrayRouteHints();
+      const existing = sceneDoc.cables ?? [];
+      const created: SceneCable[] = [];
+      const paletteSensor = ["#38bdf8", "#84cc16", "#ef4444", "#2dd4bf", "#a855f7"];
+      const paletteActuator = ["#f59e0b", "#fb923c", "#f97316", "#eab308", "#ec4899"];
+      let sIdx = 0;
+      let aIdx = 0;
+
+      const hasPair = (a: string, b: string) =>
+        [...existing, ...created].some(
+          (c) => (c.fromObjectId === a && c.toObjectId === b) || (c.fromObjectId === b && c.toObjectId === a),
+        );
+
+      if (hub) {
+        for (const b of bindings) {
+          if (b.objectId === hub.id || hasPair(hub.id, b.objectId)) continue;
+          const target = sceneDoc.objects.find((o) => o.id === b.objectId && !o.hidden);
+          if (!target) continue;
+          const isSensor = b.mapping.startsWith("sensor:");
+          const startPt = resolveCableEndpoint(hub, meshEntries.get(hub.id));
+          const endPt = resolveCableEndpoint(target, meshEntries.get(target.id));
+          const wps = autoRouteCableWaypoints(
+            [startPt.x, startPt.y, startPt.z],
+            [endPt.x, endPt.y, endPt.z],
+            trayHints,
+          );
+          created.push({
+            id: generateObjectId("cbl"),
+            label: `${b.partId} (${target.name})`,
+            fromObjectId: hub.id,
+            toObjectId: target.id,
+            waypoints: wps,
+            color: isSensor ? paletteSensor[sIdx++ % paletteSensor.length]! : paletteActuator[aIdx++ % paletteActuator.length]!,
+            radiusMm: 1.8,
+            routing: "orthogonal",
+            partId: b.partId,
+            signalKind: isSensor ? "sensor" : "actuator",
+          });
+        }
+      } else {
+        // Without a control box, connect sensors directly to actuators
+        const sensorsList = bindings.filter((b) => b.mapping.startsWith("sensor:"));
+        const actuatorsList = bindings.filter((b) => !b.mapping.startsWith("sensor:"));
+        for (const s of sensorsList) {
+          const sObj = sceneDoc.objects.find((o) => o.id === s.objectId && !o.hidden);
+          if (!sObj) continue;
+          for (const a of actuatorsList) {
+            if (s.objectId === a.objectId || hasPair(s.objectId, a.objectId)) continue;
+            const aObj = sceneDoc.objects.find((o) => o.id === a.objectId && !o.hidden);
+            if (!aObj) continue;
+            const startPt = resolveCableEndpoint(sObj, meshEntries.get(sObj.id));
+            const endPt = resolveCableEndpoint(aObj, meshEntries.get(aObj.id));
+            const wps = autoRouteCableWaypoints(
+              [startPt.x, startPt.y, startPt.z],
+              [endPt.x, endPt.y, endPt.z],
+              trayHints,
+            );
+            created.push({
+              id: generateObjectId("cbl"),
+              label: `${s.partId} -> ${a.partId}`,
+              fromObjectId: s.objectId,
+              toObjectId: a.objectId,
+              waypoints: wps,
+              color: paletteActuator[aIdx++ % paletteActuator.length]!,
+              radiusMm: 1.8,
+              routing: "smooth",
+              partId: a.partId,
+              signalKind: "signal",
+            });
+          }
+        }
+      }
+      if (created.length === 0) return [];
+      const nextDoc = cloneSceneDoc(sceneDoc);
+      nextDoc.cables = [...existing, ...created];
+      commitMutation(`Auto-wire ${created.length} 3D cables`, nextDoc);
+      return structuredClone(created);
+    },
+
+    setCableActivity(activity: CableRuntimeActivity): void {
+      cableActivity = activity;
     },
 
     setObjectState(id: string, state: ObjectRuntimeState): void {
@@ -1796,6 +2395,8 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       cameraRig.dispose();
       hud.dispose();
       overlayManager.dispose();
+      magnetGuideOverlay.dispose();
+      cableManager.dispose();
       csgService.dispose();
       holeTexture?.dispose();
       for (const entry of meshEntries.values()) entry.screen?.dispose();

@@ -1,18 +1,20 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah kontrol Gas emission (ppm) per objek untuk sensor gas 3D (MQ-2).
 // [Diubah oleh Gemini - 2026-12-06] Tambahkan editor Connector/Joint (Axle/Hinge/Slider, pivot, batas sudut) serta slider visual sudut/stroke/jarak/arah sinar pada Binding.
 // [Diubah oleh Codex - 2026-11-30] Sediakan checkbox Magnet, pilihan sumbu, parameter, dan petunjuk sensor.
 // [Diubah oleh Codex - 2026-11-29] Kartu Material dan Conveyor dengan unit, petunjuk, dan satu undo per edit
 // [Diubah oleh Codex - 2026-11-29] Inspector menampilkan ukuran efektif dan menonaktifkan edit selama simulasi.
 import { useEffect, useState, type CSSProperties } from "react";
 import { bindingFitsObject, type PartInstance } from "@rakit/shared";
-import { angleParamsFromLimits, beltAxialStiffness, computeAngleSweep, conveyorLayout, isMagnet, jointAxisIndex,
-  MATERIAL_CATALOG, MATERIAL_KINDS, objectMassKg, resolveMaterial,
-  type AxisName, type JointSpec, type JointType, type MaterialKind, type ObjectRole, type PhysicsBodyType,
-  type PhysicsSpec, type SceneObject, type Vec3,
+import { angleParamsFromLimits, autoRouteCableWaypoints, beltAxialStiffness, computeAngleSweep, conveyorLayout, isMagnet, jointAxisIndex,
+  MATERIAL_CATALOG, MATERIAL_KINDS, objectGasPpm, objectMassKg, resolveMaterial,
+  type AxisName, type CableRouteMode, type JointSpec, type JointType, type MaterialKind, type ObjectRole, type PhysicsBodyType,
+  type PhysicsSpec, type SceneCable, type SceneObject, type Vec3,
 } from "@rakit/world3d";
 import { partDef, partPins } from "../circuit/catalog";
 import { Icon, PartThumb, type IconName } from "../components/Icon";
 import { useStudio, type Binding } from "../store/store";
 import { bindingOption, bindingOptions, editableParams } from "../world/bindingCatalog";
+import { worldBus } from "../world/bus";
 import { selectWorldObjects } from "./Library";
 
 /** Stable empty list: a fresh [] in a store selector would re-render forever. */
@@ -50,6 +52,7 @@ function primaryPin(part: PartInstance): string | undefined {
 function bindingRange(b: Binding): string {
   if (/^angle:rotate[XYZ]$/.test(b.mapping)) return "0–180°";
   if (b.mapping === "sensor:massGrams") return "0–500 g";
+  if (b.mapping === "sensor:gasPpm") return "0–10000 ppm";
   if (b.mapping === "sensor:rgb") return "RGB 0–255";
   if (b.mapping.startsWith("energized:")) return "On / Off";
   if (b.mapping === "brightness:glow") return "0–100%";
@@ -77,11 +80,18 @@ function InspectorHead({ title = "Inspector", icon = "sliders" }: { title?: stri
   );
 }
 
-/** Inspector for the objects selected in the 3D world / Design view. Every edit is one undoable step. */
+/** Inspector for the objects or 3D cable selected in the 3D world / Design view. Every edit is one undoable step. */
 export function ObjectInspector() {
   const ids = useStudio((s) => s.worldSelection);
+  const selectedCableId = useStudio((s) => s.selectedCableId);
   const objects = useStudio((s) => s.doc.scene.objects);
+  const cables = useStudio((s) => s.doc.scene.cables);
   const selected = ids.map((id) => objects.find((o) => o.id === id)).filter((o): o is SceneObject => !!o);
+
+  if (selected.length === 0 && selectedCableId) {
+    const cable = (cables ?? []).find((c) => c.id === selectedCableId);
+    if (cable) return <CableInspector key={cable.id} cable={cable} objects={objects} />;
+  }
 
   if (selected.length === 0) {
     return (
@@ -120,7 +130,21 @@ export function ObjectInspector() {
                 </li>
               ))}
             </ul>
-            <p className="insp-help">Select a single object to edit its size, position and physics.</p>
+            <p className="insp-help">Last selected ({selected.at(-1)!.name}) acts as the magnet anchor. Snap the others onto it:</p>
+            <div className="insp-conn-add">
+              <button type="button" className="btn" onClick={() => worldBus.emit({ type: "magnetSnap", ids, mode: "center-xy" })}>
+                <Icon name="magnet" size={13} /> Center XY
+              </button>
+              <button type="button" className="btn" onClick={() => worldBus.emit({ type: "magnetSnap", ids, mode: "stack-top" })}>
+                Stack on top
+              </button>
+              <button type="button" className="btn" onClick={() => worldBus.emit({ type: "magnetSnap", ids, mode: "center-top" })}>
+                Center + Top
+              </button>
+              <button type="button" className="btn" onClick={() => worldBus.emit({ type: "magnetSnap", ids, mode: "match-z" })}>
+                Match Z
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -252,6 +276,26 @@ function SingleObject({ obj }: { obj: SceneObject }) {
             onCommit={(x) => set(`Move ${obj.name}`, { transform: { position: vec(t.position, i, x) } }, "pos")}
           />
         ))}
+      </div>
+      <div className="insp-conn-add" style={{ marginTop: 6 }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={obj.locked}
+          title="Tempelkan alas objek tepat di atas permukaan bawahnya (shortcut D)"
+          onClick={() => worldBus.emit({ type: "dropToSurface", ids: [obj.id] })}
+        >
+          <Icon name="magnet" size={13} /> Drop surface
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={obj.locked}
+          title="Tempelkan tepat ke tengah XY & permukaan atas objek pendukung di bawahnya"
+          onClick={() => worldBus.emit({ type: "magnetSnap", ids: [obj.id], mode: "center-top" })}
+        >
+          Center + Top
+        </button>
       </div>
 
       <div className="insp-axis-head">
@@ -407,6 +451,16 @@ function SingleObject({ obj }: { obj: SceneObject }) {
           <span>Magnet</span>
         </label>
       </div>
+      <UnitNumField
+        label="Gas emission"
+        unit="ppm"
+        value={objectGasPpm(obj)}
+        min={0}
+        max={10000}
+        step={50}
+        hint="Detected by MQ-2 gas sensors in 3D (e.g. >1500 ppm for rotten produce)."
+        onCommit={(gasPpm) => setPhysical({ gasPpm })}
+      />
     </section>
   );
 
@@ -647,6 +701,7 @@ function SingleObject({ obj }: { obj: SceneObject }) {
             {materialSection}
             {physicsSection}
             <BindingsEditor obj={obj} />
+            <ObjectCablesSection obj={obj} />
             {jointOrSensorSection}
           </>
         ) : (
@@ -656,6 +711,7 @@ function SingleObject({ obj }: { obj: SceneObject }) {
             {materialSection}
             {physicsSection}
             <BindingsEditor obj={obj} />
+            <ObjectCablesSection obj={obj} />
             {jointOrSensorSection}
             {surfaceSection}
           </>
@@ -665,10 +721,254 @@ function SingleObject({ obj }: { obj: SceneObject }) {
   );
 }
 
+const CABLE_COLOR_PRESETS = ["#ef4444", "#f59e0b", "#22c55e", "#38bdf8", "#a855f7", "#eab308", "#94a3b8", "#1f2937"] as const;
+
+function ObjectCablesSection({ obj }: { obj: SceneObject }) {
+  const cables = useStudio((s) => s.doc.scene.cables) ?? [];
+  const objects = useStudio((s) => s.doc.scene.objects);
+  const linked = cables.filter((c) => c.fromObjectId === obj.id || c.toObjectId === obj.id);
+
+  return (
+    <section className="insp-sec" aria-label="3D Cables">
+      <h4>
+        <Icon name="cable" size={14} />
+        <span>3D Cables ({linked.length})</span>
+      </h4>
+      {linked.length === 0 ? (
+        <p className="insp-help">No physical 3D cables attached yet. Use the Cable tool (C) or Auto-wire.</p>
+      ) : (
+        <ul className="insp-binding-list">
+          {linked.map((c) => {
+            const otherId = c.fromObjectId === obj.id ? c.toObjectId : c.fromObjectId;
+            const other = objects.find((o) => o.id === otherId);
+            return (
+              <li key={c.id} className="insp-binding-card">
+                <button
+                  type="button"
+                  className="insp-bind-jump"
+                  onClick={() => worldBus.emit({ type: "selectCable", id: c.id })}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: "50%", background: c.color, display: "inline-block" }} />
+                    <b>{c.label ?? `${obj.name} ↔ ${other?.name ?? otherId}`}</b>
+                  </span>
+                  <Icon name="chevron" size={13} />
+                </button>
+                <small className="insp-bind-sub">
+                  {c.routing ?? "orthogonal"} · {c.waypoints.length} bend{c.waypoints.length === 1 ? "" : "s"}
+                </small>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="insp-conn-add" style={{ marginTop: 6 }}>
+        <button type="button" className="btn" onClick={() => worldBus.emit({ type: "startCableTool" })}>
+          <Icon name="cable" size={13} /> Draw cable (C)
+        </button>
+        <button type="button" className="btn" onClick={() => worldBus.emit({ type: "autoWireCables" })}>
+          Auto-wire
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function CableInspector({ cable, objects }: { cable: SceneCable; objects: readonly SceneObject[] }) {
+  const editingDisabled = useStudio((s) => s.sim.state === "running" || s.sim.state === "paused");
+  const updateCable = useStudio((s) => s.updateWorldCable);
+  const removeCable = useStudio((s) => s.removeWorldCable);
+
+  const fromObj = objects.find((o) => o.id === cable.fromObjectId);
+  const toObj = objects.find((o) => o.id === cable.toObjectId);
+  const objCenter = (o?: SceneObject): Vec3 =>
+    o ? [o.transform.position[0], o.transform.position[1], o.transform.position[2] + o.dimensions[2] * 0.5] : [0, 0, 0];
+
+  const updateWaypoint = (idx: number, axis: 0 | 1 | 2, val: number) => {
+    const next = cable.waypoints.map((w, i) => {
+      if (i !== idx) return [...w] as Vec3;
+      const copy: Vec3 = [...w];
+      copy[axis] = val;
+      return copy;
+    });
+    updateCable(cable.id, { waypoints: next }, `Move bend ${idx + 1}`, `cbl-${cable.id}-wp-${idx}-${axis}`);
+  };
+
+  const addBend = () => {
+    const start = objCenter(fromObj);
+    const end = objCenter(toObj);
+    const prev = cable.waypoints.at(-1) ?? start;
+    const mid: Vec3 = [
+      Number(((prev[0] + end[0]) * 0.5).toFixed(1)),
+      Number(((prev[1] + end[1]) * 0.5).toFixed(1)),
+      Number((Math.max(prev[2], end[2]) + 10).toFixed(1)),
+    ];
+    updateCable(cable.id, { waypoints: [...cable.waypoints, mid] }, "Add cable bend");
+  };
+
+  const removeBend = (idx: number) => {
+    updateCable(
+      cable.id,
+      { waypoints: cable.waypoints.filter((_, i) => i !== idx) },
+      `Remove bend ${idx + 1}`,
+    );
+  };
+
+  const autoRoute = () => {
+    const tray = objects.find((o) => !o.hidden && /cable.?tray|raceway|conduit/i.test(o.id + " " + o.name));
+    const trayHints = tray
+      ? { trayY: tray.transform.position[1], trayZ: tray.transform.position[2] + tray.dimensions[2] - 2 }
+      : {};
+    const wps = autoRouteCableWaypoints(objCenter(fromObj), objCenter(toObj), trayHints);
+    updateCable(cable.id, { waypoints: wps }, "Auto-route 3D cable");
+  };
+
+  return (
+    <div className="insp-shell object-inspector">
+      <InspectorHead title="3D Cable" icon="cable" />
+      <fieldset className="insp-scroll object-fields" disabled={editingDisabled}>
+        <section className="insp-sec">
+          <div className="insp-obj-head">
+            <span className="insp-obj-tile" style={{ borderColor: cable.color }}>
+              <Icon name="cable" size={20} />
+            </span>
+            <div className="insp-obj-meta">
+              <div className="insp-caption">3D Cable · {cable.signalKind ?? "signal"}</div>
+              <TextField
+                label="Cable label"
+                value={cable.label ?? cable.id}
+                onCommit={(label) => updateCable(cable.id, { label }, "Rename 3D cable")}
+                heading
+              />
+            </div>
+          </div>
+          <div className="insp-kv">
+            <span>From</span>
+            <button type="button" className="link" onClick={() => fromObj && selectWorldObjects([fromObj.id])}>
+              {fromObj?.name ?? cable.fromObjectId}
+            </button>
+          </div>
+          <div className="insp-kv">
+            <span>To</span>
+            <button type="button" className="link" onClick={() => toObj && selectWorldObjects([toObj.id])}>
+              {toObj?.name ?? cable.toObjectId}
+            </button>
+          </div>
+        </section>
+
+        <section className="insp-sec">
+          <h4>
+            <Icon name="sliders" size={14} />
+            <span>Style &amp; Routing</span>
+          </h4>
+          <label className="insp-field">
+            <span>Routing</span>
+            <select
+              aria-label="Cable routing"
+              value={cable.routing ?? "orthogonal"}
+              onChange={(e) => updateCable(cable.id, { routing: e.target.value as CableRouteMode }, "Change cable routing")}
+            >
+              <option value="orthogonal">Orthogonal (Cable Tray)</option>
+              <option value="smooth">Smooth Curve</option>
+              <option value="direct">Direct Drop</option>
+            </select>
+          </label>
+          <UnitNumField
+            label="Radius"
+            unit="mm"
+            value={cable.radiusMm ?? 1.8}
+            min={0.6}
+            max={8}
+            step={0.2}
+            onCommit={(radiusMm) => updateCable(cable.id, { radiusMm }, "Resize cable", `cbl-${cable.id}-rad`)}
+          />
+          <label className="insp-field">
+            <span>Jacket color</span>
+            <input
+              type="color"
+              className="insp-color-bar"
+              aria-label="Cable color"
+              value={cable.color}
+              onChange={(e) => updateCable(cable.id, { color: e.target.value }, "Color cable", `cbl-${cable.id}-col`)}
+            />
+          </label>
+          <div className="insp-pivot-presets" role="group" aria-label="Cable color presets">
+            {CABLE_COLOR_PRESETS.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                className="btn ghost"
+                aria-label={`Color ${hex}`}
+                style={{ padding: "2px 6px" }}
+                onClick={() => updateCable(cable.id, { color: hex }, "Color cable")}
+              >
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: hex, display: "inline-block" }} />
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="insp-sec">
+          <div className="insp-linehead">
+            <h4>
+              <Icon name="move" size={14} />
+              <span>Bend Waypoints ({cable.waypoints.length})</span>
+            </h4>
+          </div>
+          <p className="insp-help">Drag golden handles in 3D (hold Alt to adjust Z), or click + on a cable segment to add bends.</p>
+          {cable.waypoints.map((wp, idx) => (
+            <div key={idx} style={{ marginBottom: 8 }}>
+              <div className="insp-axis-head">
+                <span>Bend {idx + 1}</span>
+                <button
+                  type="button"
+                  className="insp-bind-remove"
+                  aria-label={`Delete bend ${idx + 1}`}
+                  title={`Delete bend ${idx + 1}`}
+                  onClick={() => removeBend(idx)}
+                >
+                  <Icon name="close" size={11} />
+                </button>
+              </div>
+              <div className="insp-axes">
+                {(["X", "Y", "Z"] as const).map((a, ax) => (
+                  <AxisNumField
+                    key={a}
+                    axisIndex={ax}
+                    short={a}
+                    label={`Bend ${idx + 1} ${a}`}
+                    value={wp[ax]!}
+                    onCommit={(v) => updateWaypoint(idx, ax as 0 | 1 | 2, v)}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+          <div className="insp-conn-add">
+            <button type="button" className="btn" onClick={addBend}>+ Add bend</button>
+            <button type="button" className="btn" onClick={autoRoute}>Auto-route</button>
+          </div>
+        </section>
+
+        <section className="insp-sec">
+          <button
+            type="button"
+            className="btn wide"
+            style={{ color: "#f87171", borderColor: "rgba(248,113,113,0.4)" }}
+            onClick={() => removeCable(cable.id)}
+          >
+            <Icon name="trash" size={13} /> Delete cable
+          </button>
+        </section>
+      </fieldset>
+    </div>
+  );
+}
+
 const LOCAL_AXES = [[0, "X"], [1, "Y"], [2, "Z"]] as const;
 const RAY_AXES = [[0, "+X"], [1, "+Y"], [2, "+Z"], [-3, "−X"], [-1, "−Y"], [-2, "−Z"]] as const;
 const PARAM_LABELS: Record<string, string> = {
-  on: "Glow", rangeMm: "Range (mm)", speedMmS: "Speed (mm/s)", thresholdDeg: "Tilt (°)",
+  on: "Glow", rangeMm: "Range (mm)", ambientPpm: "Ambient (ppm)", speedMmS: "Speed (mm/s)", thresholdDeg: "Tilt (°)",
   offsetM: "Altitude offset (m)", degreesPerDetent: "Degrees / detent",
 };
 
@@ -749,7 +1049,7 @@ function BindingsEditor({ obj }: { obj: SceneObject }) {
                   const isContinuous = p?.kind === "dc-motor" || p?.kind === "stepper-28byj48";
                   const isLinear = /^offset[XYZ]$/.test(effect);
                   const isRaySensor = opt?.sensor === "distance" || opt?.sensor === "obstacle";
-                  const isRangeSensor = isRaySensor || opt?.sensor === "color" || opt?.sensor === "line" || opt?.sensor === "motion" || opt?.sensor === "magnet";
+                  const isRangeSensor = isRaySensor || opt?.sensor === "color" || opt?.sensor === "line" || opt?.sensor === "motion" || opt?.sensor === "magnet" || opt?.sensor === "gas";
                   const isTilt = opt?.sensor === "tilt";
                   const siblings = bindings
                     .filter((other) => other.partId === b.partId && other.objectId !== obj.id)

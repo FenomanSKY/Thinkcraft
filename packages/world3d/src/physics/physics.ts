@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah sampling sensor gas 3D (MQ-2) berdasarkan jarak dan emisi gasPpm objek.
 // [Diubah oleh Gemini - 2026-12-06] Dukung parameter rangeMm opsional pada sensor distance (HC-SR04) dan color (TCS3200).
 // [Diubah oleh Codex - 2026-11-30] Sampel sensor binding dari pose, kecepatan, collider, atau impuls tiap substep.
 // [Diubah oleh Codex - 2026-11-30] Bagikan batas substep clock dan sediakan snapshot rigid body untuk hook DEV.
@@ -11,7 +12,7 @@ export type { SensorEvent } from "./sensor-types.js";
 import { beltAxialStiffness, conveyorLayout, conveyorSag, type ConveyorLayout } from "../geometry/conveyor.js";
 import { effectiveRestitution, objectMassKg, resolveMaterial, type PhysicalMaterial } from "./materials.js";
 import type { RawTriangleMesh } from "../geometry/mesh-math.js";
-import { isMagnet, type SceneDoc, type SceneObject, type Vec3 } from "../scene-types.js";
+import { isMagnet, objectGasPpm, type SceneDoc, type SceneObject, type Vec3 } from "../scene-types.js";
 
 const MM = 0.001;
 const G = 9.81;
@@ -661,6 +662,23 @@ export class PhysicsEngine {
           if (Math.hypot(point.x - centre.x, point.y - centre.y, point.z - centre.z) <= range) return 1;
         }
         return 0;
+      }
+      case "gas": {
+        const range = Math.max(1, param("rangeMm")) * MM;
+        const ambient = Math.max(0, Math.min(10000, param("ambientPpm")));
+        let peakExtra = 0;
+        for (const other of this.entries.values()) {
+          if (other === entry) continue;
+          const emitPpm = objectGasPpm(other.obj);
+          if (emitPpm <= 0) continue;
+          const point = other.colliders[0]?.translation() ?? other.body.translation();
+          const dist = Math.hypot(point.x - centre.x, point.y - centre.y, point.z - centre.z);
+          if (dist > range) continue;
+          // Full concentration inside core 55% radius, smooth linear falloff to outer range boundary
+          const norm = dist <= range * 0.55 ? 1 : Math.max(0, 1 - (dist - range * 0.55) / (range * 0.45));
+          peakExtra = Math.max(peakExtra, emitPpm * norm);
+        }
+        return Math.min(10000, rounded(ambient + peakExtra, 1));
       }
       case "force":
         return rounded(Math.max(0, this.contactForce(entry, false) * param("scale") + param("offset")), 100);

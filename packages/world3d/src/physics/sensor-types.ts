@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah tipe sensor gas (MQ-2) dengan rangeMm & ambientPpm untuk simulasi 3D.
 // [Diubah oleh Codex - 2026-11-30] Tipe dan parameter baku sensor binding 3D.
 
 export const SENSOR_DEFAULTS = {
@@ -11,6 +12,7 @@ export const SENSOR_DEFAULTS = {
   line: { threshold: 64, rangeMm: 140 },
   motion: { rangeMm: 50, speedMmS: 50 },
   magnet: { rangeMm: 40 },
+  gas: { rangeMm: 75, ambientPpm: 250 },
   force: { scale: 1, offset: 0 },
   encoder: { axis: 2, degreesPerDetent: 15, offset: 0 },
 } satisfies Record<string, Record<string, number>>;

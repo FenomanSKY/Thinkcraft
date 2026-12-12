@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah ikon magnet, cable, tidy (rapikan kabel) dan 3 thumbnail komponen pasif (resistor, capacitor, diode).
 // [Diubah oleh Gemini - 2026-11-29] Added 32 distinct 28x28 part thumbnails for full 43-part catalog coverage in dark & light themes.
 // Generated from design/prototype/art.js (original illustrations made for Rakit Studio); extended with
 // matching 28×28 thumbnails for Phase 2/3 catalog parts.
@@ -72,7 +73,10 @@ export const ICON_PATHS = {
  "external": "M4 6h10m-10 0v14h14V10m-7 3L21 3m-7 0h7v7",
  "key": "M15 3a6 6 0 1 1-4 10l-7 7H2v-4l7-7a6 6 0 0 1 6-6Z",
  "blocks": "M4 4h7v7H4Zm10 3h6v6h-6ZM6 14h7v7H6Z",
- "moon": "M19 15A8 8 0 0 1 9 4a9 9 0 1 0 10 11Z"
+ "moon": "M19 15A8 8 0 0 1 9 4a9 9 0 1 0 10 11Z",
+ "magnet": "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4H6Zm0 4h4m4 0h4",
+ "cable": "M4 6a2 2 0 1 0 0 .1M20 18a2 2 0 1 0 0 .1M6 6h5a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3h1",
+ "tidy": "M4 6h16M4 12h10m4 0 2-2m-2 2 2 2M4 18h16"
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;
@@ -123,7 +127,10 @@ export const PART_THUMBS: Record<string, string> = {
  "seven-segment": "<rect x=\"5.5\" y=\"2\" width=\"17\" height=\"24\" rx=\"2\" fill=\"#27322e\" stroke=\"var(--line-strong)\" stroke-width=\"1.1\"/><g fill=\"none\" stroke=\"#ef7160\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M10.2 6h6.2M10.2 14h6.2M10.2 22h6.2M9.3 7.3v5.4M17.3 7.3v5.4M9.3 15.3v5.4M17.3 15.3v5.4\"/></g><circle cx=\"20.1\" cy=\"22.3\" r=\"1.3\" fill=\"#ef7160\"/>",
  "tm1637": "<rect x=\"1\" y=\"5.5\" width=\"26\" height=\"17\" rx=\"2\" fill=\"#4f7e8a\" stroke=\"#2f545e\" stroke-width=\"1.1\"/><rect x=\"3\" y=\"8\" width=\"22\" height=\"12\" rx=\"1.2\" fill=\"#1e2825\"/><g fill=\"none\" stroke=\"#ef7160\" stroke-width=\"1.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4.8 10.5h2.6v7H4.8Zm0 3.5h2.6M9.3 10.5h2.6v7H9.3Zm0 3.5h2.6M16.1 10.5h2.6v7h-2.6Zm0 3.5h2.6M20.6 10.5h2.6v7h-2.6Zm0 3.5h2.6\"/></g><circle cx=\"14\" cy=\"12.2\" r=\".95\" fill=\"#ef7160\"/><circle cx=\"14\" cy=\"15.8\" r=\".95\" fill=\"#ef7160\"/>",
  "ws2812": "<rect x=\"1.5\" y=\"9\" width=\"25\" height=\"10\" rx=\"1.5\" fill=\"#2b3833\" stroke=\"var(--line-strong)\" stroke-width=\"1.1\"/><path d=\"M2.5 11.5v5m23-5v5\" stroke=\"#d6b974\" stroke-width=\"1.3\"/><rect x=\"4.6\" y=\"12\" width=\"4\" height=\"4\" rx=\".6\" fill=\"#e2e8de\"/><circle cx=\"6.6\" cy=\"14\" r=\"1.5\" fill=\"#eb6c5c\"/><rect x=\"9.6\" y=\"12\" width=\"4\" height=\"4\" rx=\".6\" fill=\"#e2e8de\"/><circle cx=\"11.6\" cy=\"14\" r=\"1.5\" fill=\"#f0c45d\"/><rect x=\"14.6\" y=\"12\" width=\"4\" height=\"4\" rx=\".6\" fill=\"#e2e8de\"/><circle cx=\"16.6\" cy=\"14\" r=\"1.5\" fill=\"#68cf90\"/><rect x=\"19.6\" y=\"12\" width=\"4\" height=\"4\" rx=\".6\" fill=\"#e2e8de\"/><circle cx=\"21.6\" cy=\"14\" r=\"1.5\" fill=\"#69b6e6\"/>",
- "ssd1306": "<rect x=\"2\" y=\"3.5\" width=\"24\" height=\"21\" rx=\"2\" fill=\"#487094\" stroke=\"#2c4a66\" stroke-width=\"1.1\"/><path d=\"M8.5 5.6h11\" stroke=\"#e2cc8c\" stroke-width=\"2\" stroke-dasharray=\"1.4 1.8\"/><rect x=\"4\" y=\"8\" width=\"20\" height=\"14\" rx=\"1.2\" fill=\"#121d20\" stroke=\"#365160\" stroke-width=\".9\"/><path d=\"M6.5 11h10.5\" stroke=\"#76e3dc\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"19.8\" cy=\"11\" r=\"1.1\" fill=\"#f0c86d\"/><path d=\"M6.5 14.5h15m-15 3h9\" stroke=\"#76e3dc\" stroke-width=\"1.3\" stroke-dasharray=\"2.5 1.5\" stroke-linecap=\"round\"/>"
+ "ssd1306": "<rect x=\"2\" y=\"3.5\" width=\"24\" height=\"21\" rx=\"2\" fill=\"#487094\" stroke=\"#2c4a66\" stroke-width=\"1.1\"/><path d=\"M8.5 5.6h11\" stroke=\"#e2cc8c\" stroke-width=\"2\" stroke-dasharray=\"1.4 1.8\"/><rect x=\"4\" y=\"8\" width=\"20\" height=\"14\" rx=\"1.2\" fill=\"#121d20\" stroke=\"#365160\" stroke-width=\".9\"/><path d=\"M6.5 11h10.5\" stroke=\"#76e3dc\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><circle cx=\"19.8\" cy=\"11\" r=\"1.1\" fill=\"#f0c86d\"/><path d=\"M6.5 14.5h15m-15 3h9\" stroke=\"#76e3dc\" stroke-width=\"1.3\" stroke-dasharray=\"2.5 1.5\" stroke-linecap=\"round\"/>",
+ "resistor": "<path d=\"M1.5 14h5m15 0h5\" stroke=\"#b9c4b8\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><rect x=\"6.2\" y=\"9\" width=\"15.6\" height=\"10\" rx=\"4\" fill=\"#e2c693\" stroke=\"#8c6f43\" stroke-width=\"1.1\"/><path d=\"M9.8 9.2v9.6\" stroke=\"#cf3a32\" stroke-width=\"2\"/><path d=\"M13 9.2v9.6\" stroke=\"#cf3a32\" stroke-width=\"2\"/><path d=\"M16.2 9.2v9.6\" stroke=\"#7b4628\" stroke-width=\"2\"/><path d=\"M19.3 9.4v9.2\" stroke=\"#d4af37\" stroke-width=\"1.6\"/>",
+ "capacitor": "<path d=\"M10.5 18.5v7.5m7-7.5v6\" stroke=\"#b9c4b8\" stroke-width=\"2\" stroke-linecap=\"round\"/><rect x=\"6.5\" y=\"4\" width=\"15\" height=\"15\" rx=\"3\" fill=\"#2d5986\" stroke=\"#1c3957\" stroke-width=\"1.1\"/><ellipse cx=\"14\" cy=\"4.5\" rx=\"7.1\" ry=\"2.2\" fill=\"#cfd6cd\" stroke=\"#5d6e64\" stroke-width=\".9\"/><rect x=\"16.8\" y=\"6\" width=\"3.6\" height=\"12.5\" rx=\".6\" fill=\"#c5d7e8\"/><path d=\"M17.6 10h2m-2 4h2\" stroke=\"#23476b\" stroke-width=\"1.1\"/><path d=\"M8.6 11.5h2.8M10 10.1v2.8\" stroke=\"#eef4f8\" stroke-width=\"1.1\" stroke-linecap=\"round\"/>",
+ "diode": "<path d=\"M1.5 14h5.5m14 0h5.5\" stroke=\"#b9c4b8\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><rect x=\"6.8\" y=\"9\" width=\"14.4\" height=\"10\" rx=\"2.2\" fill=\"#2a3230\" stroke=\"#5c6b64\" stroke-width=\"1.1\"/><rect x=\"16.8\" y=\"9.4\" width=\"3\" height=\"9.2\" fill=\"#d2d8d0\"/><path d=\"M10 11.5 14.5 14 10 16.5Z\" fill=\"#8fa399\"/>"
 };
 
 /** Inner SVG markup of the 34×34 brand mark. */

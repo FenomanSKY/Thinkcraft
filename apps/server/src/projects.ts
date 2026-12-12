@@ -173,12 +173,18 @@ export function validateProjectFile(input: unknown): ProjectFile {
     wires: obj.wires as ProjectFile["wires"],
     bindings: obj.bindings as ProjectFile["bindings"],
   };
+  // [Diubah oleh Gemini - 2026-12-07] Izinkan rotasi opsional pada layout serta waypoints/curved pada wires.
   // Optional fields (added by Claude 2026-11-29): circuit layout, code editor mode, Blockly workspace.
   if (obj.layout !== undefined) {
     const ok = obj.layout && typeof obj.layout === "object" && !Array.isArray(obj.layout) &&
-      Object.values(obj.layout as Record<string, unknown>).every((v) => !!v && typeof v === "object" &&
-        Number.isFinite((v as { x?: unknown }).x) && Number.isFinite((v as { y?: unknown }).y));
-    if (!ok) throw new ProjectStoreError(400, "INVALID_PROJECT", "Project \"layout\" must map part ids to { x, y }");
+      Object.values(obj.layout as Record<string, unknown>).every((v) => {
+        if (!v || typeof v !== "object") return false;
+        const p = v as { x?: unknown; y?: unknown; rot?: unknown };
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
+        if (p.rot !== undefined && !Number.isFinite(p.rot)) return false;
+        return true;
+      });
+    if (!ok) throw new ProjectStoreError(400, "INVALID_PROJECT", "Project \"layout\" must map part ids to { x, y, rot? }");
     out.layout = obj.layout as ProjectFile["layout"];
   }
   if (obj.editor !== undefined) {

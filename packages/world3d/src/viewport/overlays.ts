@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah visualisasi kubah/cincin sensor gas 3D (MQ-2) dengan indikator ambang kebusukan/gas tinggi.
 // [Diubah oleh Gemini - 2026-12-06] 3D visual overlays for sensors (laser/ray/color/contact/zone/orientation), connectors (axle/hinge angle protractor, linear slider, belt hubs), and relationship links.
 import * as THREE from "three";
 import { conveyorLayout } from "../geometry/conveyor.js";
@@ -78,6 +79,7 @@ export interface WorldOverlayOptions {
   sensors: boolean;
   connectors: boolean;
   links: boolean;
+  cables?: boolean;
 }
 
 export const DEFAULT_OVERLAY_OPTIONS: WorldOverlayOptions = {
@@ -85,6 +87,7 @@ export const DEFAULT_OVERLAY_OPTIONS: WorldOverlayOptions = {
   sensors: true,
   connectors: true,
   links: true,
+  cables: true,
 };
 
 export type VisualAdjustEvent =
@@ -166,6 +169,22 @@ export type OverlayHandleSpec =
       bindingIndex: number;
       anchor: THREE.Vector3;
       axis: number;
+      label: string;
+    }
+  | {
+      kind: "cable-waypoint";
+      cableId: string;
+      waypointIndex: number;
+      anchor: THREE.Vector3;
+      position: Vec3;
+      label: string;
+    }
+  | {
+      kind: "cable-add-waypoint";
+      cableId: string;
+      insertIndex: number;
+      anchor: THREE.Vector3;
+      position: Vec3;
       label: string;
     };
 
@@ -977,13 +996,41 @@ export class WorldOverlayManager {
         continue;
       }
 
-      // ---------- 4. ZONE / FIELD SENSORS (PIR, REED, HALL) ----------
+      // ---------- 4. ZONE / FIELD SENSORS (PIR, REED, HALL, MQ-2 GAS) ----------
       if (item.kind === "sensor-zone") {
         const isMagnetSensor = item.sensorKind === "magnet";
-        const rangeMm = Math.max(8, item.rangeMm ?? (isMagnetSensor ? 40 : 50));
-        const zoneHex = item.active ? "#fbbf24" : isMagnetSensor ? "#c084fc" : "#38bdf8";
+        const isGasSensor = item.sensorKind === "gas";
+        const rangeMm = Math.max(8, item.rangeMm ?? (isMagnetSensor ? 40 : isGasSensor ? 75 : 50));
+        const zoneHex = isGasSensor
+          ? (item.active ? "#ef4444" : "#84cc16")
+          : (item.active ? "#fbbf24" : isMagnetSensor ? "#c084fc" : "#38bdf8");
 
-        if (isMagnetSensor) {
+        if (isGasSensor) {
+          // Volumetric gas sensing dome & sniffing rings around MQ-2 sensor hood
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: zoneHex,
+            transparent: true,
+            opacity: selected || item.active ? 0.85 : 0.5,
+            depthWrite: false,
+          });
+          const outerRing = new THREE.Mesh(new THREE.TorusGeometry(rangeMm * 0.62, selected ? 0.85 : 0.55, 8, 36), ringMat);
+          outerRing.position.set(centerWorld.x, centerWorld.y, centerWorld.z - Math.min(28, rangeMm * 0.36));
+          const midRing = new THREE.Mesh(new THREE.TorusGeometry(rangeMm * 0.38, selected ? 0.7 : 0.45, 8, 32), ringMat.clone());
+          midRing.position.set(centerWorld.x, centerWorld.y, centerWorld.z - Math.min(14, rangeMm * 0.18));
+          const dome = new THREE.Mesh(
+            new THREE.SphereGeometry(rangeMm * 0.65, 20, 14, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58),
+            new THREE.MeshBasicMaterial({
+              color: zoneHex,
+              transparent: true,
+              opacity: item.active ? 0.24 : selected ? 0.14 : 0.08,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          );
+          dome.position.copy(centerWorld);
+          dome.rotation.x = Math.PI / 2;
+          this.group.add(outerRing, midRing, dome);
+        } else if (isMagnetSensor) {
           // 3 orthogonal magnetic field rings around the sensor center
           const ringGeo = new THREE.TorusGeometry(rangeMm, selected ? 0.7 : 0.45, 8, 40);
           const ringMat = new THREE.MeshBasicMaterial({ color: zoneHex, transparent: true, opacity: selected || item.active ? 0.8 : 0.45, depthWrite: false });
@@ -1038,13 +1085,13 @@ export class WorldOverlayManager {
 
         if (selected && canEdit && item.bindingIndex !== undefined) {
           const dir = new THREE.Vector3(1, 0, 0).applyQuaternion(liveQuat).normalize();
-          const offsetFromCenter = isMagnetSensor ? rangeMm : size.x * 0.5 + rangeMm;
+          const offsetFromCenter = isMagnetSensor ? rangeMm : isGasSensor ? rangeMm * 0.62 : size.x * 0.5 + rangeMm;
           projection.handles.push({
             kind: "range",
             itemId: item.id,
             objectId: obj.id,
             bindingIndex: item.bindingIndex,
-            originWorld: centerWorld.clone().addScaledVector(dir, isMagnetSensor ? 0 : size.x * 0.5),
+            originWorld: centerWorld.clone().addScaledVector(dir, isMagnetSensor || isGasSensor ? 0 : size.x * 0.5),
             dirWorld: dir,
             anchor: centerWorld.clone().addScaledVector(dir, offsetFromCenter),
             rangeMm,

@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Bersihkan kabel 3D yang terhubung saat objek dihapus di removeObjectsInDoc.
 // [Diubah oleh Codex - 2026-11-29] Menyelaraskan tinggi conveyor dengan diameter dan tebal sabuk dalam satu perintah
 // [Diubah oleh Gemini - 2026-11-29] Operasi pemodelan dokumen murni: duplicate, mirror, align, array, update, ungroup
 import {
@@ -266,6 +267,12 @@ export function removeObjectsInDoc(
     }
     return true;
   });
+  if (removedIds.length > 0 && nextDoc.cables && nextDoc.cables.length > 0) {
+    const removedSet = new Set(removedIds);
+    const remaining = nextDoc.cables.filter((c) => !removedSet.has(c.fromObjectId) && !removedSet.has(c.toObjectId));
+    if (remaining.length > 0) nextDoc.cables = remaining;
+    else delete nextDoc.cables;
+  }
   return { nextDoc, removedIds };
 }
 

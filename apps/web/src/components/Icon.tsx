@@ -15,11 +15,15 @@ export function Icon({ name, size = 16, className }: { name: IconName; size?: nu
   );
 }
 
+// [Diubah oleh Gemini - 2026-12-07] Tambah thumbnail unik untuk komponen pasif (resistor, capacitor, diode) di THUMB_OF.
 // [Diubah oleh Gemini - 2026-11-29] Mapped every catalog PartKind to its own distinct thumbnail in THUMB_OF (keeping motor only as last-resort fallback).
 export const THUMB_OF: Record<PartKind | "uno" | "breadboard", string> = {
   uno: "uno",
   "arduino-uno": "uno",
   breadboard: "bread",
+  resistor: "resistor",
+  capacitor: "capacitor",
+  diode: "diode",
   servo: "servo",
   "solenoid-mosfet": "solenoid",
   led: "led",

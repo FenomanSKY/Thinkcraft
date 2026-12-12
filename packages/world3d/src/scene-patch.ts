@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Dukung diff dan applyScenePatch untuk cables 3D pada Undo/Redo global.
 // [Diubah oleh Gemini - 2026-11-29] Util delta patch dan command yang dapat diterapkan maju dan dibalik penuh (apply/revert)
 import type { SceneDoc, SceneObject, ScenePatch, WorldCommand } from "./scene-types.js";
 
@@ -75,6 +76,15 @@ export function diffScene(
     if (afterDoc.gridSnapMm !== undefined) after.gridSnapMm = afterDoc.gridSnapMm;
   }
 
+  const beforeCables = beforeDoc.cables ?? [];
+  const afterCables = afterDoc.cables ?? [];
+  if (stableJson(beforeCables) !== stableJson(afterCables)) {
+    before.cables = structuredClone(beforeCables);
+    after.cables = structuredClone(afterCables);
+    for (const c of beforeCables) affectedSet.add(c.id);
+    for (const c of afterCables) affectedSet.add(c.id);
+  }
+
   return { before, after, affectedIds: [...affectedSet] };
 }
 
@@ -83,7 +93,8 @@ export function isEmptyPatch(patch: ScenePatch): boolean {
     (!patch.upsert || patch.upsert.length === 0) &&
     (!patch.remove || patch.remove.length === 0) &&
     patch.order === undefined &&
-    patch.gridSnapMm === undefined
+    patch.gridSnapMm === undefined &&
+    patch.cables === undefined
   );
 }
 
@@ -148,6 +159,11 @@ export function applyScenePatch(scene: SceneDoc, patch: ScenePatch): SceneDoc {
 
   if (patch.gridSnapMm !== undefined) {
     next.gridSnapMm = patch.gridSnapMm;
+  }
+
+  if (patch.cables !== undefined) {
+    if (patch.cables.length > 0) next.cables = structuredClone(patch.cables);
+    else delete next.cables;
   }
 
   return next;

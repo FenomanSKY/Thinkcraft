@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah render & interaksi handle waypoint kabel 3D (cable-waypoint & cable-add-waypoint) di HUD SVG.
 // [Diubah oleh Gemini - 2026-12-06] Tambahkan badge klik sensor/connector, label sudut/jarak, dan handle visual interaktif di HUD SVG.
 // [Diubah oleh Codex - 2026-11-29] Ukuran rakitan conveyor mengikuti parameter Inspector
 // [Diubah oleh Codex - 2026-11-29] Handle ukuran, lift, rotasi, dan dimensi presisi pada HUD World dan Design.
@@ -363,10 +364,12 @@ const HUD_CSS = `/* [Diubah oleh Codex - 2026-11-29] Gaya HUD viewport @rakit/wo
   pointer-events: auto;
   cursor: grab;
 }
-.rk3d-ov-handle[data-overlay-handle="pivot"] {
+.rk3d-ov-handle[data-overlay-handle="pivot"],
+.rk3d-ov-handle[data-overlay-handle="cable-waypoint"] {
   cursor: move;
 }
-.rk3d-ov-handle[data-overlay-handle="axis-cycle"] {
+.rk3d-ov-handle[data-overlay-handle="axis-cycle"],
+.rk3d-ov-handle[data-overlay-handle="cable-add-waypoint"] {
   cursor: pointer;
 }
 .rk3d-ov-handle circle,
@@ -692,7 +695,7 @@ export class ViewportHud {
     if (hasRichOverlays && overlay) {
       // Fan badges radially around their screen-space centroid so pills NEVER stack into a cluttered tower
       // or cover the top simulation banner ("Stop the simulation to edit", top 42 px).
-      const handleObjectIds = new Set(overlay.handles.map((h) => h.objectId));
+      const handleObjectIds = new Set(overlay.handles.flatMap((h) => ("objectId" in h ? [h.objectId] : [])));
       const projectedBadges = overlay.badges
         .map((b) => ({ b, p: this.projectToPx(b.anchor, camera, width, height) }))
         .filter(({ p }) => p.visible);
@@ -989,7 +992,7 @@ export class ViewportHud {
       .filter(({ p }) => p.visible);
 
     const sig = JSON.stringify(
-      projected.map(({ h, p }) => [h.itemId, h.kind, h.label, Math.round(p.x * 2), Math.round(p.y * 2)]),
+      projected.map(({ h, p }) => ["itemId" in h ? h.itemId : h.cableId, h.kind, h.label, Math.round(p.x * 2), Math.round(p.y * 2)]),
     );
     if (sig === this.overlayHandleSignature) return;
     this.overlayHandleSignature = sig;
@@ -999,12 +1002,13 @@ export class ViewportHud {
     for (const { h, p } of projected) {
       const px = clampPx(p.x, 18, width - 18);
       const py = clampPx(p.y, 18, height - 26);
+      const itemKey = "itemId" in h ? h.itemId : h.cableId;
       const g = svgEl("g", {
         class: "rk3d-ov-handle",
         role: "button",
         tabindex: "0",
         "data-overlay-handle": h.kind,
-        "data-overlay-item": h.itemId,
+        "data-overlay-item": itemKey,
         "aria-label": h.label,
         transform: `translate(${px.toFixed(1)} ${py.toFixed(1)})`,
       });
@@ -1075,6 +1079,33 @@ export class ViewportHud {
         );
         const txt = svgEl("text", { x: 0, y: 3.2, fill: "var(--info, #4ee3cf)" });
         txt.textContent = `${h.label} ↻`;
+        g.append(txt);
+      } else if (h.kind === "cable-waypoint") {
+        g.append(
+          svgEl("circle", { r: 11, fill: "transparent" }),
+          svgEl("circle", { r: 6.5, fill: "#efc376", stroke: "var(--surface-0, #131919)" }),
+          svgEl("circle", { r: 2.2, fill: "#131919" }),
+        );
+        const wLbl = Math.max(36, h.label.length * 5.8 + 8);
+        const pill = svgEl("rect", {
+          x: (-wLbl / 2).toFixed(1),
+          y: -24,
+          width: wLbl.toFixed(1),
+          height: 14,
+          rx: 3.5,
+          fill: "var(--surface-1, #1b2323)",
+          stroke: "#efc376",
+        });
+        const txt = svgEl("text", { x: 0, y: -14, fill: "#efc376" });
+        txt.textContent = h.label;
+        g.append(pill, txt);
+      } else if (h.kind === "cable-add-waypoint") {
+        g.append(
+          svgEl("circle", { r: 10, fill: "transparent" }),
+          svgEl("circle", { r: 6, fill: "var(--surface-1, #1b2323)", stroke: "var(--info, #4ee3cf)" }),
+        );
+        const txt = svgEl("text", { x: 0, y: 3.2, fill: "var(--info, #4ee3cf)" });
+        txt.textContent = "+";
         g.append(txt);
       }
       g.addEventListener("pointerdown", (ev) => {

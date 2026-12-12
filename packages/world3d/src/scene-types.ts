@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah tipe SceneCable (kabel 3D yang bisa diatur) dan properti gasPpm pada PhysicsSpec.
 // [Diubah oleh Codex - 2026-11-30] Simpan penanda magnet dan definisikan keadaan layar 3D.
 // [Diubah oleh Codex - 2026-11-29] Preset material fisik dan bentuk conveyor dengan kompatibilitas SceneDoc v1
 // [Diubah oleh Gemini - 2026-11-29] Definisi tipe SceneDoc v1, migrasi, kontrak command, dan bentuk half-sphere untuk @rakit/world3d
@@ -84,6 +85,8 @@ export interface PhysicsSpec {
   rollingResistance?: number;
   /** Source for magnetic switches. False overrides the object name tag. */
   magnet?: boolean;
+  /** Gas emission level in ppm (0..10000) for MQ-2 / gas sensors (e.g. ripe or rotten fruit). */
+  gasPpm?: number;
 }
 
 const MATERIAL_OVERRIDE_LIMITS = {
@@ -93,6 +96,7 @@ const MATERIAL_OVERRIDE_LIMITS = {
   restitution: [0, 1],
   stiffnessMPa: [0.001, Number.MAX_VALUE],
   rollingResistance: [0, 1],
+  gasPpm: [0, 10000],
 } as const;
 
 function normalizeMaterialPhysics(raw: Record<string, unknown>): Partial<PhysicsSpec> {
@@ -174,6 +178,18 @@ export function isMagnet(obj: SceneObjectBase): boolean {
   return obj.physics.magnet ?? /\bmagnet\b/i.test(obj.name);
 }
 
+export function objectGasPpm(obj: SceneObjectBase): number {
+  const fromPhys = obj.physics.gasPpm;
+  if (typeof fromPhys === "number" && Number.isFinite(fromPhys)) {
+    return Math.max(0, Math.min(10000, fromPhys));
+  }
+  const fromMeta = obj.meta?.gasPpm;
+  if (typeof fromMeta === "number" && Number.isFinite(fromMeta)) {
+    return Math.max(0, Math.min(10000, fromMeta));
+  }
+  return 0;
+}
+
 export interface ShapeObject extends SceneObjectBase {
   kind: "shape";
   shape: ParametricShapeKind;
@@ -209,12 +225,40 @@ export interface MeshObject extends SceneObjectBase {
 
 export type SceneObject = ShapeObject | GroupObject | MeshObject;
 
+export type CableRouteMode = "orthogonal" | "smooth" | "direct";
+export type CableSignalKind = "sensor" | "actuator" | "power" | "signal";
+
+/** Editable 3D physical cable linking two scene objects (e.g. control box <-> sensor/servo). */
+export interface SceneCable {
+  id: string;
+  label?: string;
+  fromObjectId: string;
+  /** Optional local offset [x, y, z] mm relative to fromObject's world center. */
+  fromAnchor?: Vec3;
+  toObjectId: string;
+  /** Optional local offset [x, y, z] mm relative to toObject's world center. */
+  toAnchor?: Vec3;
+  /** Editable 3D bend points in world mm coordinates. */
+  waypoints: Vec3[];
+  /** Cable insulation jacket hex color, e.g. "#ef4444". */
+  color: string;
+  /** Outer radius in mm (default 1.8 mm). */
+  radiusMm?: number;
+  /** Path interpolation mode (default "orthogonal"). */
+  routing?: CableRouteMode;
+  /** Optional circuit partId so live simulation pulses travel along this cable. */
+  partId?: string;
+  signalKind?: CableSignalKind;
+}
+
 export interface SceneDoc {
   version: typeof SCENE_DOC_VERSION;
   units: "mm";
   upAxis?: "Z";
   gridSnapMm?: SnapStepMm;
   objects: SceneObject[];
+  /** Editable 3D cables connecting sensors, actuators, and control enclosures. */
+  cables?: SceneCable[];
 }
 
 /** Patch delta minimal terhadap SceneDoc agar riwayat undo global tetap hemat memori dan dapat dibalik penuh. */
@@ -227,6 +271,8 @@ export interface ScenePatch {
   order?: string[];
   /** Perubahan gridSnapMm tingkat dokumen bila ada. */
   gridSnapMm?: SnapStepMm;
+  /** Snapshot daftar kabel 3D ketika kabel ditambah/diubah/dihapus. */
+  cables?: SceneCable[];
 }
 
 export interface WorldCommand {
@@ -489,6 +535,41 @@ const SCENE_MIGRATIONS: Record<number, MigrationStep> = {
  * Memigrasikan dan menormalkan dokumen mentah (mis. hasil JSON.parse) ke SceneDoc versi aktif (v1).
  * Mengembalikan salinan baru sehingga objek masukan tidak pernah bermutasi.
  */
+function normalizeCable(raw: unknown): SceneCable | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.fromObjectId !== "string" || typeof c.toObjectId !== "string") return null;
+  if (!c.fromObjectId || !c.toObjectId) return null;
+  const waypoints: Vec3[] = Array.isArray(c.waypoints)
+    ? c.waypoints
+        .filter((p): p is number[] => Array.isArray(p) && p.length === 3 && p.every((n) => typeof n === "number" && Number.isFinite(n)))
+        .map((p) => [p[0]!, p[1]!, p[2]!] as Vec3)
+    : [];
+  const routing: CableRouteMode =
+    c.routing === "smooth" || c.routing === "direct" || c.routing === "orthogonal" ? c.routing : "orthogonal";
+  const signalKind: CableSignalKind | undefined =
+    c.signalKind === "sensor" || c.signalKind === "actuator" || c.signalKind === "power" || c.signalKind === "signal"
+      ? c.signalKind
+      : undefined;
+  return {
+    id: typeof c.id === "string" && c.id.length > 0 ? c.id : generateObjectId("cbl"),
+    ...(typeof c.label === "string" && c.label.trim() ? { label: c.label.trim() } : {}),
+    fromObjectId: c.fromObjectId,
+    ...(c.fromAnchor ? { fromAnchor: normalizeVec3(c.fromAnchor, [0, 0, 0]) } : {}),
+    toObjectId: c.toObjectId,
+    ...(c.toAnchor ? { toAnchor: normalizeVec3(c.toAnchor, [0, 0, 0]) } : {}),
+    waypoints,
+    color: typeof c.color === "string" && c.color.length > 0 ? c.color : "#38bdf8",
+    radiusMm:
+      typeof c.radiusMm === "number" && Number.isFinite(c.radiusMm)
+        ? Math.max(0.6, Math.min(8, c.radiusMm))
+        : 1.8,
+    routing,
+    ...(typeof c.partId === "string" && c.partId.length > 0 ? { partId: c.partId } : {}),
+    ...(signalKind ? { signalKind } : {}),
+  };
+}
+
 export function migrateSceneDoc(raw: unknown): SceneDoc {
   if (!raw || typeof raw !== "object") {
     throw new Error("SceneDoc harus berupa objek JSON yang valid");
@@ -513,6 +594,9 @@ export function migrateSceneDoc(raw: unknown): SceneDoc {
   }
 
   const rawObjects = Array.isArray(working.objects) ? working.objects : [];
+  const rawCables = Array.isArray(working.cables)
+    ? working.cables.map(normalizeCable).filter((c): c is SceneCable => c !== null)
+    : undefined;
   const snap =
     typeof working.gridSnapMm === "number" && VALID_SNAPS.has(working.gridSnapMm)
       ? (working.gridSnapMm as SnapStepMm)
@@ -524,5 +608,6 @@ export function migrateSceneDoc(raw: unknown): SceneDoc {
     upAxis: "Z",
     gridSnapMm: snap,
     objects: rawObjects.map(normalizeObject),
+    ...(rawCables && rawCables.length > 0 ? { cables: rawCables } : {}),
   };
 }

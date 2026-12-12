@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah dukungan overlay sensor gas MQ-2 (sensor:gasPpm).
 // [Diubah oleh Gemini - 2026-12-06] Builder overlay visual 3D (sensor, connector/joint, konveyor, dan garis hubungan) dari ProjectDoc + live simulation state.
 import { bindingOption, type PartInstance } from "@rakit/shared";
 import {
@@ -168,7 +169,34 @@ export function buildWorldOverlays(params: {
         return;
       }
 
-      if (sk === "motion" || sk === "magnet") {
+      if (sk === "motion" || sk === "magnet" || sk === "gas") {
+        if (sk === "gas") {
+          const ppm = typeof reading?.value === "number"
+            ? reading.value
+            : typeof state?.gasPpm === "number"
+              ? state.gasPpm
+              : undefined;
+          const threshold = typeof part?.props.threshold === "number" ? part.props.threshold : 1500;
+          const active = ppm !== undefined && ppm >= threshold;
+          items.push({
+            id: `bind:${index}`,
+            bindingIndex: index,
+            objectId: obj.id,
+            partId: b.partId,
+            partKind: part?.kind,
+            partLabel: def?.label,
+            pin,
+            mapping: b.mapping,
+            kind: "sensor-zone",
+            sensorKind: "gas",
+            rangeMm: p.rangeMm ?? opt.params?.rangeMm ?? 75,
+            liveText: ppm !== undefined ? `${Math.round(ppm)} ppm` : simRunning ? "250 ppm" : undefined,
+            active,
+            badge,
+            source: "binding",
+          });
+          return;
+        }
         const active = Boolean(reading?.value);
         items.push({
           id: `bind:${index}`,

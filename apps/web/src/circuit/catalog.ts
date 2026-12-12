@@ -1,9 +1,10 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah grup komponen pasif (resistor, capacitor, diode) beserta tipe pin "passive".
 // [Diubah oleh Codex - 2026-11-29] Mengaktifkan motor dan LCD serta menetapkan pin TWI Arduino Uno.
 import { BASIC_INPUTS, DHT_LIMITS, DS18B20_TEMPERATURE, ENCODER_RANGE, KEYPAD_COLS, KEYPAD_ROWS, MPU_INPUTS, RGB_CHANNELS, RTC_DEFAULT_EPOCH, SEGMENTS, STEPPER_COILS, type PartInputControl } from "@rakit/sim-core";
 import type { PartInstance, PartKind, PinId } from "@rakit/shared";
 
 /** What a part pin may be wired to on the Uno. */
-export type PinType = "digital" | "analog" | "pwm" | "sda" | "scl" | "power" | "ground" | "common";
+export type PinType = "digital" | "analog" | "pwm" | "sda" | "scl" | "power" | "ground" | "common" | "passive";
 export type BoardPin = PinId | "5V" | "3V3" | "GND";
 
 export interface PinDef {
@@ -16,7 +17,7 @@ export interface PinDef {
 export interface PartDef {
   kind: PartKind;
   label: string;
-  group: "Actuators" | "Sensors & input" | "Displays";
+  group: "Passive" | "Actuators" | "Sensors & input" | "Displays";
   /** id prefix: servo → servo1, servo2… */
   prefix: string;
   pins: PinDef[];
@@ -47,6 +48,15 @@ const common: PinDef = { name: "common", type: "common" };
 
 // [Diubah oleh Codex - 2026-11-29] Pin, grup, dan konfigurasi part analog/digital.
 export const PART_DEFS: PartDef[] = [
+  { kind: "resistor", label: "Resistor", group: "Passive", prefix: "res", supported: true,
+    pins: [{ name: "t1", type: "passive" }, { name: "t2", type: "passive" }],
+    props: { resistanceOhms: 220 } },
+  { kind: "capacitor", label: "Capacitor", group: "Passive", prefix: "cap", supported: true,
+    pins: [{ name: "pos", type: "passive" }, { name: "neg", type: "passive" }],
+    props: { capacitanceUf: 100, polarized: true } },
+  { kind: "diode", label: "Diode (1N4007)", group: "Passive", prefix: "diode", supported: true,
+    pins: [{ name: "anode", type: "passive" }, { name: "cathode", type: "passive" }],
+    props: { forwardV: 0.7 } },
   { kind: "servo", label: "Micro servo", group: "Actuators", prefix: "servo", supported: true,
     pins: [{ name: "signal", type: "pwm", required: true }, vcc, gnd], props: { initialAngle: 90 } },
   { kind: "solenoid-mosfet", label: "Solenoid + MOSFET", group: "Actuators", prefix: "solenoid", supported: true,
@@ -168,6 +178,8 @@ export function compatibleBoardPins(type: PinType): BoardPin[] {
       return ["GND"];
     case "common":
       return ["GND", "5V", "3V3"];
+    case "passive":
+      return [...DIGITAL_PINS, ...ANALOG_PINS, "5V", "3V3", "GND"];
     case "sda":
       return ["A4"];
     case "scl":
@@ -188,6 +200,7 @@ export function isCompatible(type: PinType, target: BoardPin): boolean {
 
 /** Required pins that are not wired yet. */
 export function missingPins(part: PartInstance): string[] {
+  if (part.kind === "resistor" || part.kind === "capacitor" || part.kind === "diode") return [];
   if (part.kind === "dc-motor") {
     const { en, in: legacyEnable, in1, in2 } = part.pins;
     if (in1 || in2) return in1 && in2 ? [] : [in1 ? "in2" : "in1"];

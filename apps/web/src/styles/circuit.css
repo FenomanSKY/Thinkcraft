@@ -1,3 +1,4 @@
+/* [Diubah oleh Gemini - 2026-12-07] Tambah styling pan/zoom bebas, breadboard 400-lubang fungsional dengan sorotan strip hijau Tinkercad, handle Bebas Kabel, floating wire color bar, peringatan over-current, dan toolbar responsif 0-overflow. */
 /* [Diubah oleh Codex - 2026-11-29] Tipografi monospaced untuk layar LCD fisik dan inspector. */
 /* [Diubah oleh Gemini - 2026-11-29] Gaya Circuit view bergaya papan breadboard ilustrasi sesuai design/screenshots/d-circuit.png untuk tema gelap & terang. */
 
@@ -27,13 +28,54 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  container-type: inline-size;
 }
 
 .circuit .pane-head {
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   overflow: hidden;
   background: var(--surface-2);
+}
+
+.circuit-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.circuit-tools .ctool {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  min-height: 24px;
+  font-size: 11px;
+  white-space: nowrap;
+  border-radius: 5px;
+}
+
+.circuit-tools .ctool.on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-3));
+  color: var(--accent);
+}
+
+@container (max-width: 540px) {
+  .circuit-tools .ctool-lbl {
+    display: none;
+  }
+  .circuit-tools .ctool {
+    padding: 2px 5px;
+  }
+}
+
+@container (max-width: 340px) {
+  .circuit .zoom .mono {
+    min-width: 28px;
+    font-size: 10px;
+  }
 }
 
 .circuit .pane-head b {
@@ -73,34 +115,48 @@
   line-height: 1;
 }
 
-/* Seamless edge-to-edge dot-grid breadboard canvas */
+/* Infinite free-panning & cursor-zooming dot-grid canvas */
 .circuit-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  display: flex;
+  overflow: hidden;
   background-color: var(--surface-0);
-  background-image: radial-gradient(var(--grid) 0.95px, transparent 0.95px);
-  background-size: 14px 14px;
-  scrollbar-color: var(--line-strong) transparent;
-  scrollbar-width: thin;
+  background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+  background-size: 16px 16px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
 }
 
-.circuit-sizer {
-  position: relative;
-  margin: auto;
-  flex: none;
+.circuit-scroll.panning {
+  cursor: grabbing;
+}
+
+.circuit-scroll.wiring {
+  cursor: crosshair;
 }
 
 .circuit-canvas2 {
-  position: relative;
+  position: absolute;
+  top: 0;
+  left: 0;
   outline: none;
   background: transparent;
   overflow: visible;
+  will-change: transform;
 }
 
 .circuit-canvas2.wiring {
   cursor: crosshair;
+}
+
+.board-drag-body {
+  cursor: grab;
+}
+
+.board-drag-body:active {
+  cursor: grabbing;
 }
 
 .circuit-svg {
@@ -240,24 +296,102 @@
   text-anchor: middle;
 }
 
-/* Breadboard labels */
+/* Breadboard labels & interactive 400 tie-point sockets (Tinkercad bright green strip highlight) */
 .bb-sign {
-  font: 700 8px var(--font-mono);
+  font: 700 8.5px var(--font-mono);
   pointer-events: none;
 }
 
 .bb-sign.pos {
-  fill: #b1705e;
+  fill: #c94739;
 }
 
 .bb-sign.neg {
-  fill: #5c8188;
+  fill: #2e6fa3;
+}
+
+.bb-axis-label {
+  fill: #5f6d61;
+  font: 600 6.5px var(--font-mono);
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.bb-col-num {
+  fill: #647366;
+  font: 600 6px var(--font-mono);
+  text-anchor: middle;
+  pointer-events: none;
 }
 
 .bb-caption {
   fill: var(--text-muted);
-  font: 11px var(--font-mono);
+  font: 10.5px var(--font-mono);
   pointer-events: none;
+}
+
+.bb-strip-link {
+  stroke: rgba(34, 197, 94, 0.58);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+}
+
+.bb-hole-ring {
+  fill: rgba(34, 197, 94, 0.24);
+  stroke: #22c55e;
+  stroke-width: 1.25;
+}
+
+.bb-hole-ring.primary {
+  fill: rgba(34, 197, 94, 0.42);
+  stroke: #16a34a;
+  stroke-width: 1.8;
+}
+
+.bb-hole {
+  fill: #3d4841;
+  stroke: #8f9c8e;
+  stroke-width: 0.55;
+  transition: fill 80ms ease, stroke 80ms ease;
+}
+
+.bb-hole.connected {
+  fill: #15803d;
+  stroke: #22c55e;
+  stroke-width: 1.1;
+}
+
+.bb-hole.primary {
+  fill: #22c55e;
+  stroke: #dcfce7;
+  stroke-width: 1.2;
+}
+
+.bb-hole.occupied {
+  fill: #25332b;
+  stroke: #586e60;
+}
+
+.bb-hole.powered {
+  stroke: #e8b34a;
+  stroke-width: 0.9;
+}
+
+.bb-hole-hit {
+  fill: transparent;
+  cursor: crosshair;
+}
+
+.bb-callout-bg {
+  fill: var(--surface-0);
+  stroke: #22c55e;
+  stroke-width: 1.2;
+}
+
+.bb-callout-txt {
+  fill: #22c55e;
+  font: 600 9.5px var(--font-mono);
+  text-anchor: middle;
 }
 
 /* Orthogonal colour-coded wires with canvas bridge casing */
@@ -311,11 +445,134 @@
 .wire-rubber {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2.2;
+  stroke-width: 2.5;
   stroke-dasharray: 5 4;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
+}
+
+.wire-pending-dot {
+  fill: var(--surface-0);
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+
+.wire-guide {
+  stroke: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+/* Editable Bebas Kabel handles */
+.wire-bend-handle {
+  cursor: move;
+}
+
+.wire-bend-dot {
+  fill: var(--surface-0);
+  stroke-width: 2.4;
+  transition: transform 90ms ease;
+}
+
+.wire-bend-handle:hover .wire-bend-dot {
+  transform: scale(1.25);
+  fill: var(--accent);
+}
+
+.wire-mid-handle {
+  cursor: copy;
+  opacity: 0.78;
+  transition: opacity 90ms ease;
+}
+
+.wire-mid-handle:hover {
+  opacity: 1;
+}
+
+.wire-mid-bg {
+  fill: var(--surface-1);
+  stroke: var(--accent);
+  stroke-width: 1.25;
+}
+
+.wire-mid-plus {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+/* Floating Tinkercad Wire Color & Style Bar */
+.wire-floatbar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface-2) 94%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.wire-swatches,
+.insp-wire-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.wire-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 90ms ease;
+}
+
+.wire-swatch.lg {
+  width: 20px;
+  height: 20px;
+}
+
+.wire-swatch:hover {
+  transform: scale(1.18);
+}
+
+.wire-swatch.on {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: scale(1.15);
+}
+
+.wire-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+
+.wf-btn {
+  padding: 2px 7px;
+  min-height: 24px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wf-btn.on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface-3));
+  color: var(--accent);
+}
+
+.wf-btn.danger:hover {
+  color: var(--danger);
 }
 
 /* Illustrated floating parts (replaces dark rectangular cards) */
@@ -399,6 +656,11 @@
   font-size: 10px;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
+}
+
+.part-caption .value.danger {
+  color: var(--danger);
+  font-weight: 700;
 }
 
 .part-caption .value:empty {
@@ -512,6 +774,11 @@
   background: #ece9bf;
 }
 
+.part-pin.plugged .pin-socket {
+  border-color: #22c55e;
+  background: #22c55e;
+}
+
 .part-pin.wired.t-power .pin-socket {
   background: var(--wire-red);
 }
@@ -609,12 +876,113 @@
   color: var(--text-muted);
 }
 
+.circuit-status-ico.warn {
+  color: #f59e0b;
+}
+
 .circuit-status-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.circuit-status-text.warn {
+  color: #f59e0b;
+  font-weight: 600;
+}
+
+/* Passive component controls & electrical warning in Inspector */
+.insp-elec-warn {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #f59e0b 65%, transparent);
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: #f59e0b;
+  font-size: 11px;
+  line-height: 1.35;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.danger-txt {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.res-bands-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 8px 0;
+}
+
+.res-bands-preview .res-lead {
+  width: 24px;
+  height: 3px;
+  background: #b8c4b6;
+  border-radius: 2px;
+}
+
+.res-bands-preview .res-body {
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: space-evenly;
+  width: 92px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: #e4c794;
+  border: 1.5px solid #8a6f45;
+  box-sizing: border-box;
+}
+
+.res-bands-preview .res-body i {
+  display: block;
+  width: 7px;
+  height: 100%;
+  border-radius: 1px;
+}
+
+.res-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.res-input-row input,
+.res-input-row select {
+  min-height: 28px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-0);
+  color: var(--text);
+  font: 12px var(--font-mono);
+}
+
+.res-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.res-pill {
+  padding: 2px 7px;
+  min-height: 23px;
+  font: 11px var(--font-mono);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+.res-pill.on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .circuit-status .btn.ghost.pin-labels-toggle {

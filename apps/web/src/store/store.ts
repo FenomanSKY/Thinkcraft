@@ -1,8 +1,25 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah state & aksi undoable untuk Kabel 2D (Bebas Kabel, Rapikan Kabel, rotasi komponen, gerak Uno/Breadboard, netlist resolver saat Start) + Kabel 3D & gasPpm.
 // [Diubah oleh Codex - 2026-11-30] Sediakan timeline simulasi langsung untuk WorldView dan input sensor substep.
 import { create } from "zustand";
-import type { CompileResult, PartInstance, PartKind, PinId, ProjectFile, SimEvent, SimState } from "@rakit/shared";
-import { missingPins, partDef, type BoardPin } from "../circuit/catalog";
-import { addPartToDoc, connectPinInDoc, disconnectPinInDoc, fileOf, removePartFromDoc, type Binding } from "../project/ops";
+import type { CompileResult, PartInstance, PartKind, PinId, ProjectFile, SimEvent, SimState, WireSpec, WireWaypoint } from "@rakit/shared";
+import { partDef, type BoardPin } from "../circuit/catalog";
+import { solveCircuitNetlist } from "../circuit/netlist";
+import { rotatedPartLayout } from "../circuit/partArt";
+import {
+  addPartToDoc,
+  addWireInDoc,
+  connectPinInDoc,
+  disconnectPinInDoc,
+  effectiveWires,
+  fileOf,
+  moveCircuitNodeInDoc,
+  removePartFromDoc,
+  removeWireInDoc,
+  rotatePartInDoc,
+  tidyWiresInDoc,
+  updateWireInDoc,
+  type Binding,
+} from "../project/ops";
 export type { Binding } from "../project/ops";
 import type { AssistantProviderId, AssistantProviderInfo } from "@rakit/shared";
 import { assistantApi, buildContext, loadAssistantPreferences, saveAssistantPreferences, selectedAssistantModel, type ChatItem, type Include } from "../assistant/context";
@@ -30,6 +47,7 @@ import {
   createEmptySceneDoc,
   migrateSceneDoc,
   type ObjectUpdatePatch,
+  type SceneCable,
   type SceneDoc,
   type WorldCommand,
 } from "@rakit/world3d";
@@ -66,7 +84,7 @@ export interface PlotSample {
 
 const SERIAL_LIMIT = 64_000;
 /** Part inputs that are part of the project (saved + undoable), not just live pokes. */
-const PERSISTED_INPUTS = new Set(["position", "massGrams", "forceN", "distanceCm", "r", "g", "b"]);
+const PERSISTED_INPUTS = new Set(["position", "massGrams", "forceN", "distanceCm", "gasPpm", "r", "g", "b"]);
 const PLOT_LIMIT = 1500;
 
 // [Diubah oleh Gemini - 2026-11-29] Resizable panel limits & localStorage persistence (DESIGN.md).
@@ -154,6 +172,10 @@ export interface StudioState {
   };
   /** Objects selected in the 3D world (separate from the circuit selection). */
   worldSelection: string[];
+  /** Currently selected editable 3D cable in the viewport. */
+  selectedCableId: string | null;
+  /** Currently selected 2D circuit wire in the Circuit editor. */
+  selectedWireId: string | null;
   projectId: string | null;
   saveState: { status: "idle" | "saving" | "saved" | "error"; message?: string };
 
@@ -175,13 +197,24 @@ export interface StudioState {
   addPart: (kind: PartKind, at?: { x: number; y: number }) => string | null;
   removePart: (id: string) => void;
   movePart: (id: string, x: number, y: number) => void;
+  rotatePart: (id: string, deltaDeg?: number) => void;
+  moveBoardElement: (id: "uno" | "breadboard", x: number, y: number) => void;
   connectPin: (partId: string, pin: string, target: BoardPin) => void;
   disconnectPin: (partId: string, pin: string) => void;
+  addWire: (from: string, to: string, opts?: { color?: string; waypoints?: WireWaypoint[]; curved?: boolean }) => string;
+  updateWire: (id: string, patch: Partial<Pick<WireSpec, "color" | "waypoints" | "curved">>, label?: string, mergeKey?: string) => void;
+  removeWire: (id: string) => void;
+  tidyWires: (curved?: boolean) => void;
+  setSelectedWire: (id: string | null) => void;
   /** Record a change made inside the 3D world as an undoable project edit. Returns the new scene. */
   applyWorldCommand: (cmd: WorldCommand) => SceneDoc;
   setWorldSelection: (ids: string[]) => void;
+  setSelectedCable: (id: string | null) => void;
   /** Edit one 3D object's properties (Inspector). Undoable; typing in one field merges into one step. */
   updateWorldObject: (id: string, patch: ObjectUpdatePatch, label: string, mergeKey?: string) => void;
+  /** Edit or remove an editable 3D cable (undoable). */
+  updateWorldCable: (id: string, patch: Partial<Omit<SceneCable, "id">>, label?: string, mergeKey?: string) => void;
+  removeWorldCable: (id: string) => void;
   /** Add a sim ↔ 3D binding. A read binding ("sensor:…") also marks the object as that physics sensor. */
   addBinding: (b: Binding, sensor?: "mass" | "color") => void;
   updateBinding: (index: number, patch: Partial<Binding>) => void;
@@ -271,6 +304,8 @@ let activeAssistantRequest: symbol | undefined;
 export const useStudio = create<Internal>((set, get) => ({
   doc: { name: "Starter", sketch: STARTER_SKETCH, parts: STARTER_PARTS, scene: createEmptySceneDoc() },
   worldSelection: [],
+  selectedCableId: null,
+  selectedWireId: null,
   history: emptyHistory<ProjectDoc>(),
   notice: null,
   build: { status: "idle" },
@@ -308,6 +343,8 @@ export const useStudio = create<Internal>((set, get) => ({
       projectId: b.id,
       doc: { name, parts, sketch: b.sketch, file, scene: normalizeScene(b.scene) },
       worldSelection: [],
+      selectedCableId: null,
+      selectedWireId: null,
       history: emptyHistory<ProjectDoc>(),
       notice: null,
       build: { status: "idle" },
@@ -407,23 +444,52 @@ export const useStudio = create<Internal>((set, get) => ({
     if (get().ui.selection === id) set({ ui: { ...get().ui, selection: null } });
   },
   movePart: (id, x, y) =>
-    get().run(
-      `Move ${id}`,
-      "circuit",
-      (d) => ({ ...d, file: { ...fileOf(d), layout: { ...fileOf(d).layout, [id]: { x: Math.round(x), y: Math.round(y) } } } }),
-      `move-${id}`,
-    ),
+    get().run(`Move ${id}`, "circuit", (d) => moveCircuitNodeInDoc(d, id, x, y), `move-${id}`),
+  rotatePart: (id, deltaDeg = 90) =>
+    get().run(`Rotate ${id}`, "circuit", (d) => rotatePartInDoc(d, id, deltaDeg)),
+  moveBoardElement: (id, x, y) =>
+    get().run(`Move ${id === "uno" ? "Arduino Uno" : "Breadboard"}`, "circuit", (d) => moveCircuitNodeInDoc(d, id, x, y), `move-${id}`),
   connectPin: (partId, pin, target) =>
     get().run(`Wire ${partId}.${pin} → ${target}`, "circuit", (d) => connectPinInDoc(d, partId, pin, target)),
   disconnectPin: (partId, pin) =>
     get().run(`Unwire ${partId}.${pin}`, "circuit", (d) => disconnectPinInDoc(d, partId, pin)),
+  addWire: (from, to, opts) => {
+    const preview = addWireInDoc(get().doc, from, to, opts);
+    get().run(`Wire ${from} → ${to}`, "circuit", (d) => addWireInDoc(d, from, to, opts).doc);
+    set({ selectedWireId: preview.id });
+    return preview.id;
+  },
+  updateWire: (id, patch, label = "Edit wire", mergeKey) =>
+    get().run(label, "circuit", (d) => updateWireInDoc(d, id, patch), mergeKey),
+  removeWire: (id) => {
+    get().run("Remove wire", "circuit", (d) => removeWireInDoc(d, id));
+    if (get().selectedWireId === id) set({ selectedWireId: null });
+  },
+  tidyWires: (curved) =>
+    get().run("Tidy circuit wires", "circuit", (d) => tidyWiresInDoc(d, curved)),
+  setSelectedWire: (id) =>
+    set({
+      selectedWireId: id,
+      ui: id ? { ...get().ui, selection: null, inspect: "part" } : get().ui,
+    }),
 
   applyWorldCommand: (cmd) => {
     get().run(cmd.label, cmd.domain, (d) => ({ ...d, scene: applyCommand(d.scene, cmd) }));
     return get().doc.scene;
   },
   setWorldSelection: (ids) =>
-    set({ worldSelection: ids, ui: ids.length ? { ...get().ui, inspect: "object" } : get().ui }),
+    set({
+      worldSelection: ids,
+      selectedCableId: ids.length ? null : get().selectedCableId,
+      ui: ids.length ? { ...get().ui, inspect: "object" } : get().ui,
+    }),
+
+  setSelectedCable: (id) =>
+    set({
+      selectedCableId: id,
+      worldSelection: id ? [] : get().worldSelection,
+      ui: id ? { ...get().ui, inspect: "object" } : get().ui,
+    }),
 
   updateWorldObject: (id, patch, label, mergeKey) =>
     get().run(
@@ -435,6 +501,32 @@ export const useStudio = create<Internal>((set, get) => ({
       },
       mergeKey,
     ),
+
+  updateWorldCable: (id, patch, label = "Edit 3D cable", mergeKey) =>
+    get().run(
+      label,
+      "world",
+      (d) => {
+        const cables = d.scene.cables ?? [];
+        if (!cables.some((c) => c.id === id)) return d;
+        const nextCables = cables.map((c) => (c.id === id ? { ...c, ...patch, id: c.id } : c));
+        return { ...d, scene: { ...d.scene, cables: nextCables } };
+      },
+      mergeKey,
+    ),
+
+  removeWorldCable: (id) => {
+    get().run("Remove 3D cable", "world", (d) => {
+      const cables = d.scene.cables ?? [];
+      if (!cables.some((c) => c.id === id)) return d;
+      const remaining = cables.filter((c) => c.id !== id);
+      const nextScene = { ...d.scene };
+      if (remaining.length > 0) nextScene.cables = remaining;
+      else delete nextScene.cables;
+      return { ...d, scene: nextScene };
+    });
+    if (get().selectedCableId === id) set({ selectedCableId: null });
+  },
 
   addBinding: (b, sensor) =>
     get().run(`Bind ${b.partId} → ${b.objectId}`, "world", (d) => {
@@ -505,20 +597,41 @@ export const useStudio = create<Internal>((set, get) => ({
     if (!hex) return;
     const c = sim();
     set({ serial: "", plot: [], pins: {}, pwm: {}, partStates: {}, __lineBuf: "" });
-    // Parts whose required pins are not wired would make the simulator reject them: skip and say so.
-    const ready = get().doc.parts.filter((p) => missingPins(p).length === 0);
-    const skipped = get().doc.parts.filter((p) => missingPins(p).length > 0);
-    if (skipped.length) {
-      const text = `Not simulated (unwired): ${skipped.map((p) => `${p.id} ${missingPins(p).join("/")}`).join(", ")}`;
+    // Resolve breadboard strips, jumper wires, and series passive parts into effective Uno pins for sim-core.
+    const curDoc = get().doc;
+    const layout = curDoc.file?.layout ?? {};
+    const pinWorldPositions = new Map<string, { x: number; y: number }>();
+    const nonBoardParts = curDoc.parts.filter((p) => p.kind !== "arduino-uno");
+    nonBoardParts.forEach((p, idx) => {
+      const placement = layout[p.id] ?? { x: 380 + (idx % 3) * 190, y: 40 + Math.floor(idx / 3) * 170 };
+      const pLayout = rotatedPartLayout(p, placement.rot);
+      for (const slot of pLayout.pins) {
+        pinWorldPositions.set(`${p.id}.${slot.name}`, { x: placement.x + slot.x, y: placement.y + slot.y });
+      }
+    });
+    const netAnalysis = solveCircuitNetlist({
+      parts: curDoc.parts,
+      wires: effectiveWires(curDoc),
+      layout,
+      pinWorldPositions,
+      simActive: false,
+    });
+    const ready = netAnalysis.resolvedParts;
+    const skipped = netAnalysis.unwiredParts;
+    if (netAnalysis.shortCircuits.length) {
+      set({ notice: { text: netAnalysis.shortCircuits[0]!, entryId: -1 } });
+    } else if (skipped.length) {
+      const text = `Not simulated (unwired): ${skipped.map((u) => `${u.part.id} ${u.missing.join("/")}`).join(", ")}`;
       set({ notice: { text, entryId: -1 } });
     }
+    const readyIds = new Set(ready.map((p) => p.id));
     c.send({ type: "setParts", parts: ready });
     c.send({ type: "load", hex });
     // Re-apply saved input values (pot position, load on the scale, colour, distance…).
     // Sent after load so they apply to the fresh MCU. Note: a load already on the scale
     // at power-up is zeroed by scale.tare() in setup(), exactly like real hardware.
-    for (const p of get().doc.parts) {
-      if (!ready.includes(p)) continue;
+    for (const p of curDoc.parts) {
+      if (!readyIds.has(p.id)) continue;
       for (const [k, v] of Object.entries(p.props)) {
         if (PERSISTED_INPUTS.has(k) && typeof v === "number") c.send({ type: "partInput", partId: p.id, key: k, value: v });
       }
@@ -654,7 +767,7 @@ export const useStudio = create<Internal>((set, get) => ({
     if ("libW" in patch || "inspW" in patch || "splitPct" in patch || "dockH" in patch) {
       saveLayoutSizes({ libW: ui.libW, inspW: ui.inspW, splitPct: ui.splitPct, dockH: ui.dockH });
     }
-    set({ ui });
+    set(patch.selection ? { ui, selectedWireId: null } : { ui });
   },
   dismissNotice: () => set({ notice: null }),
 

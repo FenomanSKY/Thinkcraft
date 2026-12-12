@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Perbarui assert catalogCount thumbs.mjs ke 46 (43 part awal + resistor, capacitor, diode).
 // [Diubah oleh Gemini - 2026-11-29] E2E visual verification for all 45 part thumbnails (dark/light 28px+56px contact sheets) and all 43 breadboard-view part illustrations.
 // Usage: node apps/web/e2e/thumbs.mjs [outDir]
 import assert from "node:assert/strict";
@@ -63,10 +64,10 @@ try {
     };
   });
 
-  assert.equal(thumbInfo.catalogCount, 43, `expected 43 catalog parts, got ${thumbInfo.catalogCount}`);
-  assert.equal(thumbInfo.rendered.length, 44, `expected 44 rendered Library items (Uno + 43 parts), got ${thumbInfo.rendered.length}`);
+  assert.equal(thumbInfo.catalogCount, 46, `expected 46 catalog parts, got ${thumbInfo.catalogCount}`);
+  assert.equal(thumbInfo.rendered.length, 47, `expected 47 rendered Library items (Uno + 46 parts), got ${thumbInfo.rendered.length}`);
   const uniqueRendered = new Set(thumbInfo.rendered.map((r) => r.markup));
-  assert.equal(uniqueRendered.size, 44, `expected 44 unique rendered Library thumbnails, got ${uniqueRendered.size}`);
+  assert.equal(uniqueRendered.size, 47, `expected 47 unique rendered Library thumbnails, got ${uniqueRendered.size}`);
   for (const r of thumbInfo.rendered) {
     assert.ok(r.markup.length > 0, `empty rendered thumbnail for ${r.name}`);
   }
@@ -228,7 +229,7 @@ try {
     };
   }, thumbInfo.catalogKinds);
 
-  assert.equal(artAudit.placedCount, 43, `expected 43 parts in circuit view, got ${artAudit.placedCount}`);
+  assert.equal(artAudit.placedCount, 46, `expected 46 parts in circuit view, got ${artAudit.placedCount}`);
   assert.deepEqual(artAudit.genericFallbacks, [], `generic box fallback detected: ${artAudit.genericFallbacks.join(", ")}`);
   assert.deepEqual(artAudit.clippedOrEmpty, [], `clipped or empty SVG detected: ${artAudit.clippedOrEmpty.join(", ")}`);
 

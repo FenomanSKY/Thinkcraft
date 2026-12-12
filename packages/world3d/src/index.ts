@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Ekspor API fitur Magnet snap & align 3D serta helper objectGasPpm.
 // [Diubah oleh Gemini - 2026-12-06] Ekspor tipe dan helper overlay visual sensor, connector, dan hubungan 3D.
 // [Diubah oleh Codex - 2026-11-30] Ekspor kontrak sensor binding dan layar.
 // [Diubah oleh Codex - 2026-11-29] Ekspor katalog dan parameter conveyor untuk UI dan asisten
@@ -13,6 +14,7 @@ export {
   SHAPE_DISPLAY_NAMES,
   generateObjectId,
   isMagnet,
+  objectGasPpm,
   createEmptySceneDoc,
   createDefaultShapeObject,
   migrateSceneDoc,
@@ -37,6 +39,9 @@ export {
   type GroupObject,
   type MeshObject,
   type SceneObject,
+  type CableRouteMode,
+  type CableSignalKind,
+  type SceneCable,
   type SceneDoc,
   type ScenePatch,
   type WorldCommand,
@@ -129,6 +134,22 @@ export type {
   ViewPreset,
   CameraStateSnapshot,
 } from "./viewport/camera-rig.js";
+
+export {
+  computeMagneticDragSnap,
+  computeDropToSurfaceDeltaZ,
+  computeMagnetSnapToTarget,
+  type MagnetGuideLine,
+  type MagnetSnapMode,
+  type MagnetSnapResult,
+  type MagnetTarget,
+} from "./viewport/magnet.js";
+
+export {
+  autoRouteCableWaypoints,
+  buildCableCurve,
+  type CableRuntimeActivity,
+} from "./viewport/cables.js";
 
 export {
   createWorld,

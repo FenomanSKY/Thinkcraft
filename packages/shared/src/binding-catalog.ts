@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah binding sensor:gasPpm untuk sensor gas MQ-2 di dunia 3D.
 // [Diubah oleh Codex - 2026-11-30] Katalog binding bersama untuk Inspector, simulator, dan asisten.
 import type { PartKind } from "./index.js";
 import { SENSOR_DEFAULTS, type SensorKind } from "../../world3d/src/physics/sensor-types.js";
@@ -75,6 +76,7 @@ const OPTIONS: Partial<Record<PartKind, BindingOption[]>> = {
   pir: [read("sensor:motion", "Detect motion in its zone", "motion", "Moving dynamic colliders trigger it inside the object's bounds plus the zone padding.")],
   "reed-switch": [read("sensor:magnet", "Close near a magnet", "magnet", "Measures centre distance to objects marked Magnet in Material or named with the word magnet.")],
   "hall-switch": [read("sensor:magnet", "Detect a nearby magnet", "magnet", "Measures centre distance to objects marked Magnet in Material or named with the word magnet.")],
+  "mq-2": [read("sensor:gasPpm", "Read nearby gas level", "gas", "Measures gas emission (ppm) of objects within sensing range, such as ripe or rotten produce.")],
   fsr: [read("sensor:forceN", "Read contact force", "force", "Measures normal contact force in newtons. Put a dynamic load against the object.")],
   "rotary-encoder": [read("sensor:position", "Read rotation in detents", "encoder", "Counts turns about a local axis from the zero pose, within the simulator's ±24 detents.")],
   "rgb-led": [write("hex:colorGlow", "Show RGB colour and glow", { on: 1.5 })],

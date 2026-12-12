@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah kontrol tombol Magnet snap/align ala Tinkercad (toggle M, Drop D, & worldBus magnetSnap).
 // [Diubah oleh Gemini - 2026-12-06] Sinkronisasi overlay 3D sensor/connector/hubungan, kontrol filter overlay di toolbar, dan penyesuaian visual langsung (adjust).
 // [Diubah oleh Codex - 2026-11-30] Hubungkan fisika dan sensor ke timeline worker di luar pembaruan React.
 // [Diubah oleh Codex - 2026-11-30] Hubungkan input substep per binding dan bersihkan override visual yang terlepas.
@@ -78,6 +79,7 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const [projection, setProjection] = useState<ProjectionMode>("perspective");
   const [shape, setShape] = useState<ParametricShapeKind>("box");
   const [error, setError] = useState<string | null>(null);
+  const [magnetEnabled, setMagnetEnabled] = useState(true);
   const [editMenu, setEditMenu] = useState(false);
   const [overlayMenu, setOverlayMenu] = useState(false);
   const [overlayOpts, setOverlayOpts] = useState<WorldOverlayOptions>(() => ({
@@ -96,7 +98,7 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const world = createWorld(el, { mode, units: "mm", snapMm: snap });
+    const world = createWorld(el, { mode, units: "mm", snapMm: snap, magnet: true });
     worldRef.current = world;
     activeWrites.current.clear();
     latestReadings.current.clear();
@@ -114,7 +116,9 @@ export function WorldView({ mode }: { mode: WorldMode }) {
         lastScene.current = useStudio.getState().applyWorldCommand(cmd);
       }),
       world.on("select", (ids) => useStudio.getState().setWorldSelection(ids)),
+      world.on("cableSelect", (id) => useStudio.getState().setSelectedCable(id)),
       world.on("cameraChange", (state) => { setCamera(state.mode); setProjection(state.projection); }),
+      world.on("magnetChange", (on) => setMagnetEnabled(on)),
       world.on("error", (e) => setError(e.message)),
       world.on("adjust", (ev) => applyVisualAdjust(ev)),
       world.on("sensor", (reading) => {
@@ -159,6 +163,7 @@ export function WorldView({ mode }: { mode: WorldMode }) {
       worldRef.current = null;
       timelineRef.current = null;
       useStudio.getState().setWorldSelection([]);
+      useStudio.getState().setSelectedCable(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
@@ -229,6 +234,28 @@ export function WorldView({ mode }: { mode: WorldMode }) {
           const same = cur.length === s.worldSelection.length && cur.every((id, i) => id === s.worldSelection[i]);
           if (!same) world.select(s.worldSelection);
         }
+        if (s.selectedCableId !== prev.selectedCableId) {
+          if (world.getSelectedCable() !== s.selectedCableId) world.selectCable(s.selectedCableId);
+        }
+        if (s.partStates !== prev.partStates || s.sim.state !== prev.sim.state) {
+          const activePartIds = new Set<string>();
+          if (simOwnsWorld(s.sim.state)) {
+            for (const [partId, stPart] of Object.entries(s.partStates)) {
+              if (
+                stPart.energized ||
+                stPart.active ||
+                stPart.detected ||
+                (typeof stPart.rpm === "number" && Math.abs(stPart.rpm) > 1) ||
+                (typeof stPart.angle === "number" && Math.abs(stPart.angle) > 1) ||
+                (typeof stPart.forceN === "number" && stPart.forceN > 0.2) ||
+                (typeof stPart.gasPpm === "number" && stPart.gasPpm >= 1500)
+              ) {
+                activePartIds.add(partId);
+              }
+            }
+          }
+          world.setCableActivity({ activePartIds });
+        }
         if (s.sim.state !== prev.sim.state) world.setEditingEnabled(!simOwnsWorld(s.sim.state));
       }),
     [],
@@ -246,6 +273,17 @@ export function WorldView({ mode }: { mode: WorldMode }) {
           if (r.ids.length) world.fit("selection");
         } else if (r.type === "import" && modeRef.current === "design" && !simOwnsWorld(useStudio.getState().sim.state)) {
           fileInput.current?.click();
+        } else if (r.type === "dropToSurface") {
+          world.dropToSurface(r.ids);
+        } else if (r.type === "magnetSnap") {
+          world.magnetSnap(r.ids, r.mode);
+        } else if (r.type === "selectCable") {
+          world.selectCable(r.id);
+        } else if (r.type === "autoWireCables") {
+          world.autoWireBindings(useStudio.getState().doc.file?.bindings ?? []);
+        } else if (r.type === "startCableTool") {
+          setTool("cable");
+          world.setTool("cable");
         }
       }),
     [],
@@ -290,8 +328,8 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const canChange = !editingDisabled && editable.length > 0;
 
   const objectCount = scene.objects.length;
-  const TOOL_ICON: Record<TransformTool, IconName> = { select: "pointer", translate: "move", rotate: "rotate" };
-  const TOOL_LABEL: Record<TransformTool, string> = { select: "Select", translate: "Move", rotate: "Rotate" };
+  const TOOL_ICON: Record<TransformTool, IconName> = { select: "pointer", translate: "move", rotate: "rotate", cable: "cable" };
+  const TOOL_LABEL: Record<TransformTool, string> = { select: "Select", translate: "Move", rotate: "Rotate", cable: "Cable (C)" };
 
   return (
     <section className={`world world-${mode}`} aria-label={mode === "design" ? "Shape design" : "3D world"}>
@@ -430,12 +468,30 @@ export function WorldView({ mode }: { mode: WorldMode }) {
               />
               <span>Relationship links</span>
             </label>
+            <label>
+              <input
+                type="checkbox"
+                disabled={!overlayOpts.visible}
+                checked={overlayOpts.cables !== false}
+                onChange={(e) => setOverlayOpts((o) => ({ ...o, cables: e.target.checked }))}
+              />
+              <span>3D cables ({scene.cables?.length ?? 0})</span>
+            </label>
+            <button
+              type="button"
+              className="btn"
+              disabled={editingDisabled}
+              style={{ marginTop: 6, width: "100%", justifyContent: "center" }}
+              onClick={() => w()?.autoWireBindings(useStudio.getState().doc.file?.bindings ?? [])}
+            >
+              <Icon name="cable" size={13} /> Auto-wire 3D cables
+            </button>
           </div>
         )}
       </div>
       <div className="world-bar">
         <div className="tool-group" role="group" aria-label="Transform tool">
-          {(["select", "translate", "rotate"] as TransformTool[]).map((t) => (
+          {(["select", "translate", "rotate", "cable"] as TransformTool[]).map((t) => (
             <button key={t} className={tool === t ? "icon-btn ghost on" : "icon-btn ghost"} aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} title={TOOL_LABEL[t]}
               onClick={() => { setTool(t); w()?.setTool(t); }}>
               <Icon name={TOOL_ICON[t]} />
@@ -445,6 +501,31 @@ export function WorldView({ mode }: { mode: WorldMode }) {
         <select className="bare" disabled={editingDisabled} aria-label="Snap" title="Snap step" value={snap} onChange={(e) => { const v = Number(e.target.value) as SnapStepMm; w()?.setSnap(v); }}>
           {SNAPS.map((s) => <option key={s} value={s}>{s} mm</option>)}
         </select>
+        <button
+          type="button"
+          className={magnetEnabled ? "btn ghost on" : "btn ghost"}
+          disabled={editingDisabled}
+          aria-pressed={magnetEnabled}
+          aria-label="Magnet"
+          title="Magnet snap (M): tempel permukaan, tinggi & tengah objek otomatis (tahan Alt saat drag untuk bebas)"
+          onClick={() => {
+            const next = !magnetEnabled;
+            setMagnetEnabled(next);
+            w()?.setMagnetEnabled(next);
+          }}
+        >
+          <Icon name="magnet" size={14} /> <span className="magnet-lbl">Magnet</span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn ghost"
+          disabled={!canChange}
+          aria-label="Drop to surface"
+          title="Tempel alas ke permukaan bawah (D)"
+          onClick={() => w()?.dropToSurface(editableIds)}
+        >
+          <Icon name="download" size={14} />
+        </button>
         <span className="sep" />
         <div className="tool-group" role="group" aria-label="Camera mode">
           {(["orbit", "fly"] as CameraMode[]).map((c) => (
@@ -454,7 +535,7 @@ export function WorldView({ mode }: { mode: WorldMode }) {
             </button>
           ))}
         </div>
-        <button className="btn ghost mono" title="Perspective / orthographic"
+        <button className="btn ghost mono proj" title="Perspective / orthographic"
           onClick={() => {
             const p: ProjectionMode = projection === "perspective" ? "orthographic" : "perspective";
             setProjection(p);

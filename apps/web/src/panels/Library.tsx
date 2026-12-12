@@ -5,7 +5,8 @@ import { Icon, PartThumb, ShapeThumb } from "../components/Icon";
 import { worldBus } from "../world/bus";
 import { ENGINEERING_SHAPE_KINDS, PARAMETRIC_SHAPE_KINDS, SHAPE_DISPLAY_NAMES, type ObjectRole, type ParametricShapeKind } from "@rakit/world3d";
 
-const GROUPS = ["Actuators", "Sensors & input", "Displays"] as const;
+// [Diubah oleh Gemini - 2026-12-07] Tambah grup "Passive" di Library komponen rangkaian.
+const GROUPS = ["Passive", "Actuators", "Sensors & input", "Displays"] as const;
 /** Short names as in the design library; the full label stays in the tooltip. */
 const SHORT: Record<string, string> = { tcs3200: "TCS3200", "hc-sr04": "HC-SR04", fsr: "FSR", "hx711-load-cell": "Load cell + HX711" };
 

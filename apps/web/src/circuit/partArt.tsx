@@ -1,8 +1,10 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah artwork komponen pasif (resistor 4-gelang dinamis, kapasitor, dioda), rotasi komponen 0/90/180/270, dan badge peringatan over-current LED ala Tinkercad.
 // [Diubah oleh Codex - 2026-11-29] Ilustrasi motor dengan rotor bergerak dan LCD dengan karakter dari sketch.
 // [Diubah oleh Gemini - 2026-11-29] Dedicated breadboard-view SVG artwork & pin specs for all 43 catalog parts (no generic boxes, connected pin leads, crisp contrast).
 import { KEYPAD_KEYS, SEGMENTS, WS2812_MAX_PIXELS } from "@rakit/sim-core";
 import type { PartInstance, PartKind } from "@rakit/shared";
 import { partDef, partPins } from "./catalog";
+import { formatCapacitance, formatResistance, resistorColorBands, type PartElectricalDiag } from "./netlist";
 import { OledFrame } from "./OledFrame";
 
 export type PinSide = "left" | "bottom" | "right" | "top";
@@ -59,6 +61,10 @@ const SHORT_LABELS: Record<string, string> = {
   dio: "DIO",
   data: "DAT",
   sw: "SW",
+  t1: "T1",
+  t2: "T2",
+  pos: "+",
+  neg: "−",
 };
 
 interface BaseSpec {
@@ -71,6 +77,36 @@ interface BaseSpec {
 const CAP = 22;
 
 const SPECS: Partial<Record<PartKind, BaseSpec>> = {
+  resistor: {
+    w: 84,
+    h: CAP + 66,
+    body: { x: 8, y: CAP + 4, w: 68, h: 54 },
+    pins: {
+      // 39.2 px spacing = exactly 4 breadboard columns (4 × 9.8 px)
+      t1: { x: 22.4, y: CAP + 60, side: "bottom" },
+      t2: { x: 61.6, y: CAP + 60, side: "bottom" },
+    },
+  },
+  capacitor: {
+    w: 76,
+    h: CAP + 68,
+    body: { x: 10, y: CAP + 4, w: 56, h: 56 },
+    pins: {
+      // 19.6 px spacing = exactly 2 breadboard columns (2 × 9.8 px)
+      pos: { x: 28.2, y: CAP + 63, side: "bottom" },
+      neg: { x: 47.8, y: CAP + 63, side: "bottom" },
+    },
+  },
+  diode: {
+    w: 84,
+    h: CAP + 66,
+    body: { x: 8, y: CAP + 4, w: 68, h: 54 },
+    pins: {
+      // 39.2 px spacing = exactly 4 breadboard columns (4 × 9.8 px)
+      anode: { x: 22.4, y: CAP + 60, side: "bottom" },
+      cathode: { x: 61.6, y: CAP + 60, side: "bottom" },
+    },
+  },
   ssd1306: {
     w: 166,
     h: CAP + 94,
@@ -132,8 +168,9 @@ const SPECS: Partial<Record<PartKind, BaseSpec>> = {
     h: 106,
     body: { x: 10, y: CAP, w: 86, h: 76 },
     pins: {
-      anode: { x: 36, y: 102, side: "bottom" },
-      cathode: { x: 70, y: 102, side: "bottom" },
+      // 29.4 px spacing = exactly 3 breadboard columns (3 × 9.8 px)
+      anode: { x: 38.3, y: 102, side: "bottom" },
+      cathode: { x: 67.7, y: 102, side: "bottom" },
     },
   },
   potentiometer: {
@@ -594,6 +631,54 @@ export function partLayout(part: PartInstance): PartLayout {
   };
 }
 
+const SIDE_ORDER: PinSide[] = ["top", "right", "bottom", "left"];
+
+export function normalizeRot(rot?: number): 0 | 90 | 180 | 270 {
+  if (!rot || !Number.isFinite(rot)) return 0;
+  const r = ((Math.round(rot / 90) * 90) % 360 + 360) % 360;
+  return (r === 90 || r === 180 || r === 270 ? r : 0);
+}
+
+/** Rotate a part's body, bounding dimensions, and pin coordinates clockwise around the illustration area (keeping caption upright). */
+export function rotatedPartLayout(part: PartInstance, rot?: number): PartLayout {
+  const r = normalizeRot(rot);
+  const base = partLayout(part);
+  if (r === 0) return base;
+
+  const bw = base.w;
+  const bh = base.h - base.captionH;
+  const steps = r / 90;
+
+  const mapPt = (x: number, y: number): { x: number; y: number } => {
+    const lx = x;
+    const ly = y - base.captionH;
+    if (r === 90) return { x: bh - ly, y: base.captionH + lx };
+    if (r === 180) return { x: bw - lx, y: base.captionH + (bh - ly) };
+    return { x: ly, y: base.captionH + (bw - lx) }; // 270
+  };
+
+  const mapSide = (side: PinSide): PinSide => SIDE_ORDER[(SIDE_ORDER.indexOf(side) + steps) % 4]!;
+
+  const outW = r === 90 || r === 270 ? bh : bw;
+  const outBH = r === 90 || r === 270 ? bw : bh;
+
+  const c1 = mapPt(base.body.x, base.body.y);
+  const c2 = mapPt(base.body.x + base.body.w, base.body.y + base.body.h);
+  const bx = Math.min(c1.x, c2.x);
+  const by = Math.min(c1.y, c2.y);
+
+  return {
+    w: outW,
+    h: base.captionH + outBH,
+    captionH: base.captionH,
+    body: { x: bx, y: by, w: Math.abs(c2.x - c1.x), h: Math.abs(c2.y - c1.y) },
+    pins: base.pins.map((p) => {
+      const m = mapPt(p.x, p.y);
+      return { ...p, x: Math.round(m.x * 10) / 10, y: Math.round(m.y * 10) / 10, side: mapSide(p.side) };
+    }),
+  };
+}
+
 /** Primary signal pin connected on the board (prefers the required signal pin, e.g. TCS3200 OUT → D8). */
 export function primaryBoardPin(part: PartInstance): string | undefined {
   const defs = partPins(part);
@@ -637,26 +722,150 @@ function boolProp(part: PartInstance, st: LiveState, key: string): boolean {
 }
 
 /** Original physical SVG illustration of each component, styled after design/prototype/art.js. */
-export function PartIllustration({ part, st }: { part: PartInstance; st: LiveState }) {
-  const layout = partLayout(part);
-  const { w, h, captionH } = layout;
-  const bh = h - captionH;
+export function PartIllustration({
+  part,
+  st,
+  rot = 0,
+  diag,
+}: {
+  part: PartInstance;
+  st: LiveState;
+  rot?: number;
+  diag?: PartElectricalDiag;
+}) {
+  const r = normalizeRot(rot);
+  const base = partLayout(part);
+  const bw = base.w;
+  const bh = base.h - base.captionH;
+  const outW = r === 90 || r === 270 ? bh : bw;
+  const outH = r === 90 || r === 270 ? bw : bh;
+  const xf =
+    r === 90
+      ? `translate(${bh} 0) rotate(90)`
+      : r === 180
+        ? `translate(${bw} ${bh}) rotate(180)`
+        : r === 270
+          ? `translate(0 ${bw}) rotate(270)`
+          : undefined;
 
   return (
     <svg
       className="part-art-svg"
-      width={w}
-      height={bh}
-      viewBox={`0 0 ${w} ${bh}`}
+      width={outW}
+      height={outH}
+      viewBox={`0 0 ${outW} ${outH}`}
       aria-hidden="true"
     >
-      {renderKind(part, st, w, bh)}
+      <g transform={xf}>{renderKind(part, st, bw, bh, diag)}</g>
     </svg>
   );
 }
 
-function renderKind(part: PartInstance, st: LiveState, w: number, h: number) {
+function renderKind(part: PartInstance, st: LiveState, w: number, h: number, diag?: PartElectricalDiag) {
   switch (part.kind) {
+    case "resistor": {
+      const ohms = typeof part.props.resistanceOhms === "number" ? part.props.resistanceOhms : 220;
+      const [b1, b2, b3, b4] = resistorColorBands(ohms);
+      const overload = diag?.status === "overload";
+      return (
+        <g data-resistor-ohms={ohms}>
+          {/* Axial metal leads bending cleanly down into breadboard columns (4-column span) */}
+          <path
+            d="M 22.4 60 V 28 Q 22.4 22 27 22 H 57 Q 61.6 22 61.6 28 V 60"
+            fill="none"
+            stroke="#c2ccc0"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Classic peanut-shaped carbon-film resistor body */}
+          <path
+            d="M 24 15 C 27 15 29 16.4 33 16.4 H 51 C 55 16.4 57 15 60 15 C 63.2 15 64.5 18 64.5 22 C 64.5 26 63.2 29 60 29 C 57 29 55 27.6 51 27.6 H 33 C 29 27.6 27 29 24 29 C 20.8 29 19.5 26 19.5 22 C 19.5 18 20.8 15 24 15 Z"
+            fill="#e4c794"
+            stroke={overload ? "#e5534b" : "#876d44"}
+            strokeWidth={overload ? 1.8 : 1.3}
+          />
+          {/* Subtle top specular highlight */}
+          <line x1={25} y1={18.4} x2={59} y2={18.4} stroke="#f6e6c6" strokeWidth={1.6} strokeLinecap="round" opacity={0.65} />
+          {/* Dynamic IEC 60062 4-band color code */}
+          <rect x={26.5} y={15.8} width={4.2} height={12.4} rx={0.7} fill={b1} data-band="1" />
+          <rect x={34.2} y={16.5} width={4.2} height={11} rx={0.7} fill={b2} data-band="2" />
+          <rect x={41.9} y={16.5} width={4.2} height={11} rx={0.7} fill={b3} data-band="3" />
+          <rect x={53.2} y={15.8} width={3.8} height={12.4} rx={0.7} fill={b4} data-band="4" />
+          {/* Crisp micro resistance readout */}
+          <text x={42} y={45} textAnchor="middle" className="part-silk-muted" style={{ fontSize: 8.2 }}>
+            {formatResistance(ohms)}
+          </text>
+          {overload && (
+            <g transform="translate(65 10)" data-overload="true">
+              <polygon points="0,-6 6,5 -6,5" fill="#e5534b" stroke="#fff3d1" strokeWidth={0.9} />
+              <text x={0} y={3.4} textAnchor="middle" fill="#ffffff" style={{ font: "800 7px var(--font-ui)" }}>!</text>
+            </g>
+          )}
+        </g>
+      );
+    }
+
+    case "capacitor": {
+      const uf = typeof part.props.capacitanceUf === "number" ? part.props.capacitanceUf : 100;
+      const charged = diag?.status === "charged";
+      return (
+        <g data-cap-uf={uf}>
+          {/* Polarized radial leads: anode (+) slightly longer visual cue */}
+          <path d="M 28.2 44 V 63" stroke="#c8d1c5" strokeWidth={2.5} strokeLinecap="round" />
+          <path d="M 47.8 44 V 63" stroke="#b0bab0" strokeWidth={2.3} strokeLinecap="round" />
+          {/* Electrolytic blue aluminum can */}
+          <rect x={18} y={12} width={40} height={34} rx={6} fill="#2b5582" stroke={charged ? "#6ac5e0" : "#1a3654"} strokeWidth={1.5} />
+          {/* Brushed aluminum scored safety vent top */}
+          <ellipse cx={38} cy={12.5} rx={19.4} ry={5} fill="#cdd5cb" stroke="#5c6e64" strokeWidth={1.2} />
+          <path d="M 28 12.5 H 48 M 38 9.2 V 15.8" stroke="#85958a" strokeWidth={1} />
+          {/* Cathode negative polarity stripe */}
+          <rect x={45} y={16.5} width={9.5} height={28.5} rx={1.5} fill="#c6d9ea" opacity={0.92} />
+          <path d="M 47.5 23 H 52 M 47.5 31 H 52 M 47.5 39 H 52" stroke="#244a70" strokeWidth={1.7} strokeLinecap="round" />
+          {/* Positive sign & capacitance silkscreen */}
+          <path d="M 23.5 28 H 28.5 M 26 25.5 V 30.5" stroke="#e8f2fa" strokeWidth={1.5} strokeLinecap="round" />
+          <text x={32} y={40} textAnchor="middle" className="part-silk-sm" style={{ fontSize: 6.8 }}>
+            {formatCapacitance(uf)}
+          </text>
+        </g>
+      );
+    }
+
+    case "diode": {
+      const forward = diag?.status === "forward";
+      const blocked = diag?.status === "reverse-blocked";
+      return (
+        <g>
+          <path
+            d="M 22.4 60 V 28 Q 22.4 22 27 22 H 57 Q 61.6 22 61.6 28 V 60"
+            fill="none"
+            stroke="#c2ccc0"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          {/* Black axial 1N4007 epoxy package */}
+          <rect
+            x={21}
+            y={15}
+            width={42}
+            height={14}
+            rx={3.5}
+            fill="#27302e"
+            stroke={forward ? "#7ec495" : blocked ? "#e5534b" : "#5a6b63"}
+            strokeWidth={1.4}
+          />
+          {/* Iconic silver cathode band on right (cathode) side */}
+          <rect x={51.5} y={15.5} width={5.5} height={13} rx={0.6} fill="#d6dcd4" />
+          {/* Subtle anode->cathode schematic arrow */}
+          <path d="M 33 18.5 L 41 22 L 33 25.5 Z M 42.5 18.5 V 25.5" fill="#7c9186" stroke="#7c9186" strokeWidth={1.1} />
+          <text x={42} y={45} textAnchor="middle" className="part-silk-muted" style={{ fontSize: 8 }}>
+            {blocked ? "BLOCKED" : "1N4007"}
+          </text>
+        </g>
+      );
+    }
+
     case "servo": {
       const angle = typeof st?.angle === "number"
         ? st.angle
@@ -799,28 +1008,44 @@ function renderKind(part: PartInstance, st: LiveState, w: number, h: number) {
 
     case "led": {
       const on = Boolean(st?.on);
-      const b = typeof st?.brightness === "number" ? st.brightness : on ? 1 : 0;
+      const rawB = typeof st?.brightness === "number" ? st.brightness : on ? 1 : 0;
+      const scale = diag?.brightnessScale !== undefined ? diag.brightnessScale : 1;
+      const b = diag?.status === "reverse-blocked" ? 0 : rawB * scale;
+      const overcurrent = diag?.status === "overcurrent";
       const colorName = typeof part.props.color === "string" ? part.props.color.toLowerCase() : "red";
       const pal = LED_FILLS[colorName] ?? LED_FILLS.red!;
       return (
-        <g>
-          {b > 0.05 && (
-            <circle cx={53} cy={32} r={26 + b * 8} fill={pal.glow} opacity={0.18 + 0.28 * b} />
+        <g data-led-status={diag?.status ?? "idle"}>
+          {b > 0.04 && (
+            <circle cx={53} cy={32} r={24 + b * 11} fill={pal.glow} opacity={0.14 + 0.34 * b} />
           )}
-          <path d="M 36 56 V 80 M 70 56 V 80" stroke="#a8b5a6" strokeWidth={2.5} strokeLinecap="round" />
-          <rect x={31} y={60} width={10} height={15} rx={3} fill="#d6c59c" stroke="#7c7054" strokeWidth={1} />
-          <line x1={32} y1={64} x2={40} y2={64} stroke="#b14e3d" strokeWidth={1.6} />
-          <line x1={32} y1={67.5} x2={40} y2={67.5} stroke="#b14e3d" strokeWidth={1.6} />
-          <line x1={32} y1={71} x2={40} y2={71} stroke="#78522d" strokeWidth={1.6} />
+          {/* Authentic LED metal legs: bent anode (+) on left, straight cathode (−) on right */}
+          <path d="M 43 56 V 64 L 38.3 69 V 80" fill="none" stroke="#b7c3b5" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M 63 56 V 64 L 67.7 69 V 80" fill="none" stroke="#a3b0a2" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
+          {/* LED translucent dome */}
           <path
             d="M 27 54 H 79 V 47 H 73 V 29 C 73 10 33 10 33 29 V 47 H 27 Z"
             fill={pal.body}
-            fillOpacity={0.48 + 0.52 * b}
-            stroke="#6a4b41"
-            strokeWidth={1.4}
+            fillOpacity={0.42 + 0.58 * b}
+            stroke={overcurrent ? "#f59e0b" : "#6a4b41"}
+            strokeWidth={overcurrent ? 1.9 : 1.4}
           />
           <path d="M 44 47 V 34 L 50 38 V 47 M 60 47 V 31 L 54 34" fill="none" stroke="#4f433d" strokeWidth={1.6} opacity={0.55} />
-          <path d="M 41 22 Q 44 17 50 17" fill="none" stroke={pal.hi} strokeWidth={2.4} strokeLinecap="round" opacity={0.75 + 0.25 * b} />
+          <path d="M 41 22 Q 44 17 50 17" fill="none" stroke={pal.hi} strokeWidth={2.4} strokeLinecap="round" opacity={0.7 + 0.3 * b} />
+          {/* Tinkercad-style over-current burst warning badge when LED lacks a current-limiting resistor */}
+          {overcurrent && (
+            <g transform="translate(80 18)" data-overcurrent="true">
+              <path
+                d="M 0 -13 L 3 -5 L 11 -8 L 6 -1 L 13 4 L 4 5 L 6 13 L 0 7 L -6 13 L -4 5 L -13 4 L -6 -1 L -11 -8 L -3 -5 Z"
+                fill="#f59e0b"
+                stroke="#b91c1c"
+                strokeWidth={1.2}
+                strokeLinejoin="round"
+              />
+              <circle cx={0} cy={0} r={5.5} fill="#dc2626" />
+              <text x={0} y={3.1} textAnchor="middle" fill="#fffbeb" style={{ font: "800 9px var(--font-ui)" }}>!</text>
+            </g>
+          )}
         </g>
       );
     }

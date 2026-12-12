@@ -126,4 +126,36 @@ describe("buildWorldOverlays", () => {
     expect(sonar?.liveText).toBe("14.2 cm");
     expect(sonar?.active).toBe(true);
   });
+
+  it("maps MQ-2 gas sensor bindings to sensor-zone overlays with live ppm threshold activity", () => {
+    const gasParts: PartInstance[] = [
+      { id: "gas1", kind: "mq-2", pins: { analog: "A2", vcc: "5V", gnd: "GND" }, props: { threshold: 1500 } },
+    ];
+    const gasScene: SceneDoc = {
+      version: 1,
+      units: "mm",
+      objects: [createDefaultShapeObject("cylinder", { id: "gas_hood" })],
+    };
+    const gasBindings: Binding[] = [
+      { partId: "gas1", objectId: "gas_hood", mapping: "sensor:gasPpm", params: { rangeMm: 80, ambientPpm: 250 } },
+    ];
+    const readings = new Map<string, SensorEvent>([
+      ["0:gas1", { sensorId: "0:gas1", objectId: "gas_hood", kind: "gas", value: 4100 }],
+    ]);
+    const { items } = buildWorldOverlays({
+      scene: gasScene,
+      parts: gasParts,
+      bindings: gasBindings,
+      partStates: { gas1: { gasPpm: 4100 } },
+      readings,
+      simRunning: true,
+    });
+    expect(items[0]).toMatchObject({
+      kind: "sensor-zone",
+      sensorKind: "gas",
+      rangeMm: 80,
+      liveText: "4100 ppm",
+      active: true,
+    });
+  });
 });

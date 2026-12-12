@@ -1,11 +1,16 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah WireInspector 2D (warna, lengkung/siku, rapikan), editor nilai Resistor/Capacitor/Diode + pita warna dinamis, tombol Putar 90°, dan pembacaan arus/peringatan over-current LED + ObjectInspector kabel 3D.
 // [Diubah oleh Codex - 2026-11-30] Pertahankan pengaturan suhu BMP280 saat tekanan berasal dari dunia.
 // [Diubah oleh Codex - 2026-11-29] Kontrol alamat LCD, teks dua baris, dan RPM motor di Part Inspector.
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { PartInstance } from "@rakit/shared";
 import { BASIC_INPUTS, KEYPAD_KEYS, RTC_DEFAULT_EPOCH, SEGMENTS, WS2812_MAX_PIXELS } from "@rakit/sim-core";
 import { OledFrame } from "../circuit/OledFrame";
 import { partValue } from "../circuit/partVisual";
 import { compatibleBoardPins, partDef, partPins, PWM_PINS, type BoardPin } from "../circuit/catalog";
+import { formatCapacitance, formatResistance, resistorColorBands, solveCircuitNetlist, type PartElectricalDiag } from "../circuit/netlist";
+import { rotatedPartLayout } from "../circuit/partArt";
+import { TINKERCAD_WIRE_COLORS } from "../circuit/routing";
+import { effectiveWires } from "../project/ops";
 import { Icon, PartThumb, type IconName } from "../components/Icon";
 import { currentId, type HistoryDomain } from "../history/history";
 import { useStudio } from "../store/store";
@@ -27,8 +32,10 @@ const SWATCHES: { name: string; rgb: [number, number, number] }[] = [
 export function Inspector() {
   const historyOpen = useStudio((s) => s.ui.historyOpen);
   const assistantOpen = useStudio((s) => s.ui.assistantOpen);
-  // 3D objects win when they were selected last and a 3D view is on screen.
-  const showObject = useStudio((s) => s.ui.inspect === "object" && s.ui.view !== "circuit" && s.worldSelection.length > 0);
+  // 3D objects or cables win when they were selected last and a 3D view is on screen.
+  const showObject = useStudio(
+    (s) => s.ui.inspect === "object" && s.ui.view !== "circuit" && (s.worldSelection.length > 0 || s.selectedCableId !== null),
+  );
   return (
     <aside className={assistantOpen && !historyOpen ? "inspector with-assistant" : "inspector"}>
       {historyOpen ? <HistoryPanel /> : assistantOpen ? <AssistantPanel /> : showObject ? <ObjectInspector /> : <PartInspector />}
@@ -57,13 +64,18 @@ function PanelHead({ title, icon }: { title: string; icon: IconName }) {
 }
 
 function PartInspector() {
-  const parts = useStudio((s) => s.doc.parts);
+  const doc = useStudio((s) => s.doc);
+  const parts = doc.parts;
   const bindings = useStudio((s) => s.doc.file?.bindings) ?? NO_BINDINGS;
   const objects = useStudio((s) => s.doc.scene.objects);
   const selection = useStudio((s) => s.ui.selection);
+  const selectedWireId = useStudio((s) => s.selectedWireId);
   const simState = useStudio((s) => s.sim.state);
+  const pinsHigh = useStudio((s) => s.pins);
+  const pwmMap = useStudio((s) => s.pwm);
   const states = useStudio((s) => s.partStates);
   const partInput = useStudio((s) => s.partInput);
+  const rotatePart = useStudio((s) => s.rotatePart);
   const setUi = useStudio((s) => s.setUi);
   const view = useStudio((s) => s.ui.view);
   // Kept in the store so the physics sensor feed (liveInput) can respect it.
@@ -73,16 +85,38 @@ function PartInspector() {
   const isLive = simState === "running" || simState === "paused";
   const part = parts.find((p) => p.id === selection);
 
+  const netAnalysis = useMemo(() => {
+    const layout = doc.file?.layout ?? {};
+    const pinWorld = new Map<string, { x: number; y: number }>();
+    const nonBoard = parts.filter((p) => p.kind !== "arduino-uno");
+    nonBoard.forEach((p, idx) => {
+      const pos = layout[p.id] ?? { x: 380 + (idx % 3) * 190, y: 40 + Math.floor(idx / 3) * 170 };
+      const pl = rotatedPartLayout(p, pos.rot);
+      for (const s of pl.pins) pinWorld.set(`${p.id}.${s.name}`, { x: pos.x + s.x, y: pos.y + s.y });
+    });
+    return solveCircuitNetlist({
+      parts,
+      wires: effectiveWires(doc),
+      layout,
+      pinWorldPositions: pinWorld,
+      simPins: pinsHigh,
+      simPwm: pwmMap,
+      simActive: isLive,
+    });
+  }, [doc, parts, pinsHigh, pwmMap, isLive]);
+
   const isOverrideEnabled = (p: PartInstance): boolean => {
     if (p.id in overrides) return !!overrides[p.id];
-    // Parts driven by a 3D physics read sensor default to automatic (unchecked) during a live run,
-    // matching h-running.png; unbound manual controls (e.g. potentiometer) stay ready to adjust.
     const boundRead = bindings.some((b) => b.partId === p.id && b.mapping.startsWith("sensor:"));
     return !boundRead;
   };
   const toggleOverride = (p: PartInstance, checked: boolean) => {
     setManualOverride(p.id, checked);
   };
+
+  if (!part && selectedWireId) {
+    return <WireInspector wireId={selectedWireId} />;
+  }
 
   if (!part) {
     return (
@@ -101,9 +135,9 @@ function PartInspector() {
           ) : (
             <div className="insp-sec">
               <p className="insp-help">
-                Select a part in the circuit to see its pins and live controls, or an object in the 3D world to edit it.
+                Select a part or wire in the circuit to edit its properties, or select an object in the 3D world.
               </p>
-              <p className="muted small">Tip: click a card in the Bindings strip to jump to that object.</p>
+              <p className="muted small">Tip: drag empty canvas to pan, scroll to zoom, click breadboard holes or pins to wire.</p>
             </div>
           )}
         </div>
@@ -112,6 +146,7 @@ function PartInspector() {
   }
 
   const st = states[part.id] ?? {};
+  const diag = netAnalysis.partDiagnostics[part.id];
   const def = partDef(part.kind);
   const partBindings = bindings.filter((b) => b.partId === part.id);
   const otherLiveParts = isLive
@@ -132,6 +167,17 @@ function PartInspector() {
               <div className="insp-caption">{def?.label ?? part.kind}</div>
               <h3>{part.id}</h3>
             </div>
+            {part.kind !== "arduino-uno" && (
+              <button
+                type="button"
+                className="icon-btn ghost"
+                title="Rotate 90° (shortcut R)"
+                aria-label={`Rotate ${part.id} 90 degrees`}
+                onClick={() => rotatePart(part.id, 90)}
+              >
+                <Icon name="rotate" size={14} />
+              </button>
+            )}
             {isLive && (
               <span className={`insp-live-pill ${simState === "paused" ? "paused" : ""}`}>
                 <i />
@@ -139,6 +185,12 @@ function PartInspector() {
               </span>
             )}
           </div>
+          {diag?.warning && (
+            <div className="insp-elec-warn" role="alert">
+              <Icon name="warn" size={13} />
+              <span>{diag.warning}</span>
+            </div>
+          )}
           {isLive && (
             <p className="insp-help">Override an input to test the circuit response.</p>
           )}
@@ -147,6 +199,7 @@ function PartInspector() {
         <PartControlSection
           part={part}
           st={st}
+          diag={diag}
           isLive={isLive}
           overrideOn={overrideOn}
           onToggleOverride={(c) => toggleOverride(part, c)}
@@ -275,13 +328,167 @@ function readNum(st: Record<string, number | boolean | string>, props: Record<st
 function PartControlSection(props: {
   part: PartInstance;
   st: Record<string, number | boolean | string>;
+  diag?: PartElectricalDiag;
   isLive: boolean;
   overrideOn: boolean;
   onToggleOverride: (checked: boolean) => void;
   partInput: (partId: string, key: string, value: number | boolean) => void;
 }) {
-  const { part, st, isLive, overrideOn, onToggleOverride, partInput } = props;
+  const { part, st, diag, isLive, overrideOn, onToggleOverride, partInput } = props;
   const updatePartProps = useStudio((s) => s.updatePartProps);
+
+  if (part.kind === "resistor") {
+    const ohms = typeof part.props.resistanceOhms === "number" ? part.props.resistanceOhms : 220;
+    const unit = ohms >= 1_000_000 ? 1_000_000 : ohms >= 1_000 ? 1_000 : 1;
+    const displayVal = Math.round((ohms / unit) * 100) / 100;
+    const bands = resistorColorBands(ohms);
+    const presets = [100, 220, 330, 1000, 4700, 10000, 100000];
+    return (
+      <section className="insp-sec insp-sensor-card">
+        <div className="insp-linehead">
+          <h4>Resistance</h4>
+          <span className="mono">{formatResistance(ohms)}</span>
+        </div>
+        <div className="res-bands-preview" aria-label="Resistor 4-band color code">
+          <span className="res-lead" />
+          <span className="res-body">
+            {bands.map((col, i) => (
+              <i key={i} style={{ background: col }} />
+            ))}
+          </span>
+          <span className="res-lead" />
+        </div>
+        <div className="res-input-row">
+          <input
+            type="number"
+            aria-label="Resistance value"
+            min={1}
+            max={999}
+            step="any"
+            value={displayVal}
+            onChange={(e) => {
+              const v = parseFloat(e.target.value);
+              if (Number.isFinite(v) && v > 0) {
+                updatePartProps(part.id, { resistanceOhms: Math.min(99_000_000, Math.max(1, v * unit)) }, `Set ${part.id} resistance`);
+              }
+            }}
+          />
+          <select
+            aria-label="Resistance unit"
+            value={unit}
+            onChange={(e) => {
+              const nextUnit = Number(e.target.value);
+              updatePartProps(part.id, { resistanceOhms: Math.min(99_000_000, Math.max(1, displayVal * nextUnit)) }, `Set ${part.id} unit`);
+            }}
+          >
+            <option value={1}>Ω</option>
+            <option value={1000}>kΩ</option>
+            <option value={1000000}>MΩ</option>
+          </select>
+        </div>
+        <div className="res-presets">
+          {presets.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={Math.abs(ohms - p) < 0.5 ? "btn ghost res-pill on" : "btn ghost res-pill"}
+              onClick={() => updatePartProps(part.id, { resistanceOhms: p }, `Set ${part.id} to ${formatResistance(p)}`)}
+            >
+              {formatResistance(p)}
+            </button>
+          ))}
+        </div>
+        {isLive && diag && (
+          <dl className="insp-kv-list" style={{ marginTop: 8 }}>
+            <div className="insp-kv"><dt>Current</dt><dd className="mono">{(diag.currentMa ?? 0).toFixed(2)} mA</dd></div>
+            <div className="insp-kv"><dt>Voltage drop</dt><dd className="mono">{(diag.voltageDropV ?? 0).toFixed(2)} V</dd></div>
+            <div className="insp-kv"><dt>Power</dt><dd className="mono">{(diag.powerMw ?? 0).toFixed(1)} mW</dd></div>
+          </dl>
+        )}
+      </section>
+    );
+  }
+
+  if (part.kind === "capacitor") {
+    const uf = typeof part.props.capacitanceUf === "number" ? part.props.capacitanceUf : 100;
+    const presets = [0.1, 1, 10, 100, 470, 1000];
+    return (
+      <section className="insp-sec insp-sensor-card">
+        <div className="insp-linehead">
+          <h4>Capacitance</h4>
+          <span className="mono">{formatCapacitance(uf)}</span>
+        </div>
+        <div className="res-presets">
+          {presets.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={Math.abs(uf - p) < 0.01 ? "btn ghost res-pill on" : "btn ghost res-pill"}
+              onClick={() => updatePartProps(part.id, { capacitanceUf: p }, `Set ${part.id} to ${formatCapacitance(p)}`)}
+            >
+              {formatCapacitance(p)}
+            </button>
+          ))}
+        </div>
+        {isLive && diag && (
+          <dl className="insp-kv-list" style={{ marginTop: 8 }}>
+            <div className="insp-kv"><dt>Charge</dt><dd className="mono">{(diag.voltageDropV ?? 0).toFixed(2)} V</dd></div>
+          </dl>
+        )}
+      </section>
+    );
+  }
+
+  if (part.kind === "diode") {
+    return (
+      <section className="insp-sec insp-sensor-card">
+        <h4>Diode 1N4007</h4>
+        <dl className="insp-kv-list">
+          <div className="insp-kv"><dt>Direction</dt><dd className="mono">Anode → Cathode</dd></div>
+          <div className="insp-kv"><dt>Forward Vf</dt><dd className="mono">{Number(part.props.forwardV ?? 0.7).toFixed(1)} V</dd></div>
+          {isLive && diag && <div className="insp-kv"><dt>State</dt><dd className="mono">{diag.status}</dd></div>}
+        </dl>
+      </section>
+    );
+  }
+
+  if (part.kind === "led") {
+    const color = typeof part.props.color === "string" ? part.props.color : "red";
+    const ledColors = ["red", "green", "yellow", "blue", "white"] as const;
+    const rawBright = typeof st.brightness === "number" ? st.brightness : st.on ? 1 : 0;
+    const bright = diag?.brightnessScale !== undefined ? rawBright * diag.brightnessScale : rawBright;
+    return (
+      <section className="insp-sec insp-sensor-card">
+        <div className="insp-linehead">
+          <h4>LED color &amp; output</h4>
+          <span className={diag?.status === "overcurrent" ? "mono danger-txt" : "mono"}>
+            {isLive && diag?.currentMa !== undefined ? `${diag.currentMa.toFixed(1)} mA` : bright > 0.01 ? `${Math.round(bright * 100)}%` : "OFF"}
+          </span>
+        </div>
+        <div className="insp-meter" aria-hidden="true" style={{ marginBottom: 8 }}>
+          <span style={{ width: `${Math.round(Math.min(1, bright) * 100)}%` }} />
+        </div>
+        <div className="res-presets">
+          {ledColors.map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={color === c ? "btn ghost res-pill on" : "btn ghost res-pill"}
+              onClick={() => updatePartProps(part.id, { color: c }, `Set ${part.id} color ${c}`)}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+        {diag && (
+          <dl className="insp-kv-list" style={{ marginTop: 8 }}>
+            <div className="insp-kv"><dt>Series R</dt><dd className="mono">{formatResistance(diag.seriesOhms ?? 0)}</dd></div>
+            {isLive && <div className="insp-kv"><dt>Status</dt><dd className="mono">{diag.status}</dd></div>}
+          </dl>
+        )}
+      </section>
+    );
+  }
 
   if (partDef(part.kind)?.controls || MODULE_CONTROL_KINDS.has(part.kind)) {
     const configure = (key: string, value: number | boolean) => updatePartProps(part.id, { [key]: value });
@@ -472,24 +679,6 @@ function PartControlSection(props: {
         </div>
         <div className="insp-meter" aria-hidden="true">
           <span style={{ width: `${pct}%` }} />
-        </div>
-      </section>
-    );
-  }
-
-  if (part.kind === "led") {
-    const bright = typeof st.brightness === "number" ? st.brightness : st.on ? 1 : 0;
-    return (
-      <section className="insp-sec insp-sensor-card">
-        <div className="insp-minirow">
-          <PartThumb kind="led" size={22} />
-          <b>Output</b>
-        </div>
-        <div className="insp-sens-val">
-          <strong>{bright > 0.01 ? `${Math.round(bright * 100)}%` : "OFF"}</strong>
-        </div>
-        <div className="insp-meter" aria-hidden="true">
-          <span style={{ width: `${Math.round(bright * 100)}%` }} />
         </div>
       </section>
     );
@@ -1134,6 +1323,116 @@ const DOMAIN_LABEL: Record<HistoryDomain | "project", string> = {
   sketch: "Sketch",
   assistant: "Assistant",
 };
+
+function WireInspector({ wireId }: { wireId: string }) {
+  const doc = useStudio((s) => s.doc);
+  const updateWire = useStudio((s) => s.updateWire);
+  const removeWire = useStudio((s) => s.removeWire);
+  const tidyWires = useStudio((s) => s.tidyWires);
+  const setSelectedWire = useStudio((s) => s.setSelectedWire);
+  const wire = effectiveWires(doc).find((w) => w.id === wireId);
+
+  if (!wire) {
+    return (
+      <div className="insp-shell">
+        <PanelHead title="Wire" icon="wire" />
+        <div className="insp-scroll">
+          <div className="insp-sec">
+            <p className="insp-help">Wire no longer exists.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const bends = wire.waypoints?.length ?? 0;
+
+  return (
+    <div className="insp-shell">
+      <PanelHead title="Wire" icon="wire" />
+      <div className="insp-scroll">
+        <section className="insp-sec">
+          <div className="insp-linehead">
+            <h4>Connection</h4>
+            <span className="insp-tag">{bends > 0 ? `Bebas (${bends} bend)` : "Auto rapi"}</span>
+          </div>
+          <dl className="insp-kv-list">
+            <div className="insp-kv"><dt>From</dt><dd className="mono">{wire.from}</dd></div>
+            <div className="insp-kv"><dt>To</dt><dd className="mono">{wire.to}</dd></div>
+          </dl>
+        </section>
+
+        <section className="insp-sec">
+          <h4>Wire color (keys 1–9)</h4>
+          <div className="insp-wire-swatches">
+            {TINKERCAD_WIRE_COLORS.map((c) => (
+              <button
+                key={c.hex}
+                type="button"
+                className={(wire.color ?? "").toLowerCase() === c.hex.toLowerCase() ? "wire-swatch lg on" : "wire-swatch lg"}
+                style={{ background: c.hex }}
+                title={`${c.name} (${c.key})`}
+                aria-label={`Set wire color ${c.name}`}
+                onClick={() => updateWire(wire.id, { color: c.hex }, `Wire color ${c.name}`)}
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="insp-sec">
+          <h4>Routing &amp; shape</h4>
+          <div className="res-presets">
+            <button
+              type="button"
+              className={!wire.curved ? "btn ghost res-pill on" : "btn ghost res-pill"}
+              onClick={() => updateWire(wire.id, { curved: false }, "Wire rounded bends")}
+            >
+              Siku halus
+            </button>
+            <button
+              type="button"
+              className={wire.curved ? "btn ghost res-pill on" : "btn ghost res-pill"}
+              onClick={() => updateWire(wire.id, { curved: true }, "Wire smooth curve")}
+            >
+              Lengkung
+            </button>
+          </div>
+          <p className="muted small" style={{ marginTop: 8 }}>
+            Seret titik bulat pada kabel untuk membelokkan bebas, atau klik/seret ikon + untuk menambah belokan baru.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 10 }}>
+            {bends > 0 && (
+              <button
+                type="button"
+                className="btn wide"
+                onClick={() => updateWire(wire.id, { waypoints: [] }, "Reset wire bends")}
+              >
+                <Icon name="tidy" size={14} /> Rapikan kabel ini
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn wide"
+              onClick={() => tidyWires()}
+            >
+              <Icon name="tidy" size={14} /> Rapikan semua kabel
+            </button>
+            <button
+              type="button"
+              className="btn danger-outline wide"
+              onClick={() => {
+                removeWire(wire.id);
+                setSelectedWire(null);
+              }}
+            >
+              <Icon name="trash" size={14} /> Delete wire
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
 
 function HistoryPanel() {
   const history = useStudio((s) => s.history);

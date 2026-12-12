@@ -1,5 +1,7 @@
+// [Diubah oleh Gemini - 2026-12-07] Tampilkan nilai komponen pasif (resistor Ω, capacitor µF, diode Vf) di ringkasan kartu.
 // [Diubah oleh Codex - 2026-11-29] Nilai ringkas motor dan alamat LCD untuk caption rangkaian.
 import { partDef } from "./catalog";
+import { formatCapacitance, formatResistance } from "./netlist";
 import type { PartInstance } from "@rakit/shared";
 
 type LiveState = Record<string, number | boolean | string> | undefined;
@@ -49,6 +51,12 @@ export function partValue(part: PartInstance, st: LiveState): string {
     return "unit" in control ? `${value} ${control.unit}` : value ? control.label : "Idle";
   }).join(" · ");
   switch (part.kind) {
+    case "resistor":
+      return formatResistance(num("resistanceOhms", 220));
+    case "capacitor":
+      return formatCapacitance(num("capacitanceUf", 100));
+    case "diode":
+      return `${num("forwardV", 0.7).toFixed(1)}V`;
     case "tm1637":
       return st?.displayOn ? "On" : "Off";
     case "ws2812":

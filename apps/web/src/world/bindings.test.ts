@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-07] Tambah uji sensor gas MQ-2 (gasPpm).
 // [Diubah oleh Codex - 2026-11-30] Uji reset MCU pada timeline yang sudah memiliki antrean dan state part.
 // [Diubah oleh Codex - 2026-11-30] Uji warna RGB, input sensor dengan unit berbeda, dan layar.
 // [Diubah oleh Codex - 2026-11-29] Regresi penggerak sabuk via motor dan relay
@@ -82,6 +83,12 @@ it("routes only BMP280 pressure so its configured temperature remains manual", (
   const binding = { partId: "bmp", objectId: belt.id, mapping: "sensor:pressureHpa" };
   expect(sensorInputs(binding, { objectId: belt.id, kind: "barometer", value: 898.75 }, "bmp280"))
     .toEqual([["pressureHpa", 898.75]]);
+});
+
+it("routes MQ-2 3D gas sensor readings to gasPpm input", () => {
+  const binding = { partId: "gas1", objectId: belt.id, mapping: "sensor:gasPpm" };
+  expect(sensorInputs(binding, { objectId: belt.id, kind: "gas", value: 4200 }, "mq-2"))
+    .toEqual([["gasPpm", 4200]]);
 });
 
 it("resets the physics and sensor state when a running AVR resets at time zero", () => {
