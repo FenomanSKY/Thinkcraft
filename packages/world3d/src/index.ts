@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Ekspor tipe CameraPoseSnapshot untuk fitur Clean Simulation View.
 // [Diubah oleh Gemini - 2026-12-07] Ekspor API fitur Magnet snap & align 3D serta helper objectGasPpm.
 // [Diubah oleh Gemini - 2026-12-06] Ekspor tipe dan helper overlay visual sensor, connector, dan hubungan 3D.
 // [Diubah oleh Codex - 2026-11-30] Ekspor kontrak sensor binding dan layar.
@@ -133,6 +134,7 @@ export type {
   ProjectionMode,
   ViewPreset,
   CameraStateSnapshot,
+  CameraPoseSnapshot,
 } from "./viewport/camera-rig.js";
 
 export {

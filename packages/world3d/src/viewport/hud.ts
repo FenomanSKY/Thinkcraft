@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tambah gaya .rk3d-clean untuk menyembunyikan chrome HUD bawaan saat mode simulasi bersih aktif.
 // [Diubah oleh Gemini - 2026-12-07] Tambah render & interaksi handle waypoint kabel 3D (cable-waypoint & cable-add-waypoint) di HUD SVG.
 // [Diubah oleh Gemini - 2026-12-06] Tambahkan badge klik sensor/connector, label sudut/jarak, dan handle visual interaktif di HUD SVG.
 // [Diubah oleh Codex - 2026-11-29] Ukuran rakitan conveyor mengikuti parameter Inspector
@@ -388,6 +389,22 @@ const HUD_CSS = `/* [Diubah oleh Codex - 2026-11-29] Gaya HUD viewport @rakit/wo
   font: 700 9px var(--font-mono, Consolas, monospace);
   text-anchor: middle;
   pointer-events: none;
+}
+.rk3d-root.rk3d-clean,
+.rk3d-root.rk3d-clean:focus,
+.rk3d-root.rk3d-clean:focus-visible {
+  outline: none !important;
+}
+.rk3d-root.rk3d-clean .rk3d-readout,
+.rk3d-root.rk3d-clean .rk3d-readout-design,
+.rk3d-root.rk3d-clean .rk3d-viewcube,
+.rk3d-root.rk3d-clean .rk3d-orbit-help,
+.rk3d-root.rk3d-clean .rk3d-fly-guide,
+.rk3d-root.rk3d-clean .rk3d-fly-aim,
+.rk3d-root.rk3d-clean .rk3d-triad,
+.rk3d-root.rk3d-clean .rk3d-ruler,
+.rk3d-root.rk3d-clean .rk3d-unit {
+  display: none !important;
 }
 `;
 

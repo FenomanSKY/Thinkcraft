@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tambah mode Presentasi/Clean View (left-drag orbit, drag-look Fly tanpa PointerLock, WASD+QE+Panah halus berinersia di Orbit & Fly, scroll atur kecepatan Fly, dan helper Follow).
 // [Diubah oleh Gemini - 2026-11-29] Sistem kamera Z-up: OrbitControls, Fly mode (PointerLockControls + WASD/QE/Shift/Esc), Perspektif<->Ortografik target tetap, View Preset & Fit
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -13,6 +14,12 @@ export interface CameraStateSnapshot {
   view: ViewPreset | "free";
   speed: number;
   pointerLocked: boolean;
+}
+
+export interface CameraPoseSnapshot extends CameraStateSnapshot {
+  position: [number, number, number];
+  target: [number, number, number];
+  followObjectId: string | null;
 }
 
 const DEFAULT_TARGET = new THREE.Vector3(0, 0, 20);
@@ -41,8 +48,11 @@ export class CameraRig {
   private flyYaw = 0;
   private flyPitch = -0.35;
   private pressedKeys = new Set<string>();
+  private flyVelocity = new THREE.Vector3();
   private flyDragLook: { x: number; y: number } | null = null;
   private orbitDisabledExternally = false;
+  private presentationMode = false;
+  private onUserMove?: () => void;
 
   private readonly boundKeyDown: (e: KeyboardEvent) => void;
   private readonly boundKeyUp: (e: KeyboardEvent) => void;
@@ -51,6 +61,7 @@ export class CameraRig {
   private readonly boundPointerDown: (e: PointerEvent) => void;
   private readonly boundPointerMove: (e: PointerEvent) => void;
   private readonly boundPointerUp: () => void;
+  private readonly boundWheel: (e: WheelEvent) => void;
   private readonly boundContextMenu: (e: MouseEvent) => void;
 
   constructor(
@@ -119,6 +130,7 @@ export class CameraRig {
     this.boundPointerUp = () => {
       this.flyDragLook = null;
     };
+    this.boundWheel = (e) => this.handleFlyWheel(e);
     this.boundContextMenu = (e) => e.preventDefault();
 
     window.addEventListener("keydown", this.boundKeyDown);
@@ -128,6 +140,7 @@ export class CameraRig {
     domElement.addEventListener("pointerdown", this.boundPointerDown);
     window.addEventListener("pointermove", this.boundPointerMove);
     window.addEventListener("pointerup", this.boundPointerUp);
+    domElement.addEventListener("wheel", this.boundWheel, { passive: false });
     domElement.addEventListener("contextmenu", this.boundContextMenu);
 
     this.reset();
@@ -152,8 +165,71 @@ export class CameraRig {
     this.orbit.enabled = enabled && this.mode === "orbit";
   }
 
+  setOnUserMove(cb?: () => void): void {
+    this.onUserMove = cb;
+  }
+
+  setPresentationMode(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.presentationMode === next) return;
+    this.presentationMode = next;
+    this.pressedKeys.clear();
+    this.flyVelocity.set(0, 0, 0);
+    this.flyDragLook = null;
+    if (next && this.pointerLock.isLocked) {
+      try {
+        this.pointerLock.unlock();
+      } catch {
+        // abaikan
+      }
+    }
+    this.orbit.mouseButtons = next
+      ? {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.PAN,
+        }
+      : {
+          LEFT: null as unknown as THREE.MOUSE,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.ROTATE,
+        };
+    this.orbit.update();
+  }
+
+  isPresentationMode(): boolean {
+    return this.presentationMode;
+  }
+
+  getPosition(): [number, number, number] {
+    const p = this.activeCamera.position;
+    return [Number(p.x.toFixed(2)), Number(p.y.toFixed(2)), Number(p.z.toFixed(2))];
+  }
+
+  getTarget(): [number, number, number] {
+    const t = this.orbit.target;
+    return [Number(t.x.toFixed(2)), Number(t.y.toFixed(2)), Number(t.z.toFixed(2))];
+  }
+
+  translateBoth(dx: number, dy: number, dz: number): void {
+    this.activeCamera.position.x += dx;
+    this.activeCamera.position.y += dy;
+    this.activeCamera.position.z += dz;
+    this.orbit.target.x += dx;
+    this.orbit.target.y += dy;
+    this.orbit.target.z += dz;
+    this.syncOtherCameraFromActive();
+    if (this.mode === "fly") this.applyFlyLook();
+    else this.orbit.update();
+  }
+
+  hasActiveMotion(): boolean {
+    return this.pressedKeys.size > 0 || this.flyVelocity.lengthSq() > 0.01;
+  }
+
   setSpeed(multiplier: number): void {
-    this.speed = Math.max(0.25, Math.min(8, multiplier));
+    const clamped = Math.max(0.25, Math.min(8, Number.isFinite(multiplier) ? multiplier : 1));
+    this.speed = Math.round(clamped * 100) / 100;
     this.emit();
   }
 
@@ -390,7 +466,13 @@ export class CameraRig {
   }
 
   private handleFlyPointerDown(e: PointerEvent): void {
-    if (this.mode !== "fly" || e.button !== 0) return;
+    if (this.mode !== "fly") return;
+    if (this.presentationMode) {
+      if (e.button !== 0 && e.button !== 2) return;
+      this.flyDragLook = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (e.button !== 0) return;
     if (!this.pointerLock.isLocked) {
       this.flyDragLook = { x: e.clientX, y: e.clientY };
       try {
@@ -399,6 +481,13 @@ export class CameraRig {
         // Fallback drag-look aktif jika browser membatasi pointer lock
       }
     }
+  }
+
+  private handleFlyWheel(e: WheelEvent): void {
+    if (!this.presentationMode || this.mode !== "fly") return;
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    this.setSpeed(Math.max(0.25, Math.min(6, this.speed * factor)));
   }
 
   private handleFlyPointerMove(e: PointerEvent): void {
@@ -410,18 +499,35 @@ export class CameraRig {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
-    if (this.mode !== "fly") return;
+    if (!this.presentationMode && this.mode !== "fly") return;
+    if (e.ctrlKey || e.metaKey) return;
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
-      return;
+    if (target) {
+      const isTextInput =
+        (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "range") ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT" ||
+        target.isContentEditable;
+      if (isTextInput) return;
     }
     const key = e.key.toLowerCase();
-    if (key === "escape") {
+    if (key === "escape" && !this.presentationMode && this.mode === "fly") {
       e.preventDefault();
       this.setMode("orbit");
       return;
     }
-    if (key === "w" || key === "a" || key === "s" || key === "d" || key === "q" || key === "e" || key === "shift") {
+    if (
+      key === "w" ||
+      key === "a" ||
+      key === "s" ||
+      key === "d" ||
+      key === "q" ||
+      key === "e" ||
+      key === "shift" ||
+      key === "alt" ||
+      (this.presentationMode && (key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright"))
+    ) {
+      if (key.startsWith("arrow")) e.preventDefault();
       this.pressedKeys.add(key);
     }
   }
@@ -432,32 +538,78 @@ export class CameraRig {
 
   /** Dipanggil setiap frame render dengan delta detik. */
   update(dtSec: number): void {
+    const dt = Math.min(0.1, Math.max(0.001, dtSec));
+    const fast = this.pressedKeys.has("shift") ? 2.8 : 1;
+    const fine = this.pressedKeys.has("alt") ? 0.3 : 1;
+    const targetSpeed = 175 * this.speed * fast * fine;
+
+    const fwd = this.pressedKeys.has("w") || (this.presentationMode && this.pressedKeys.has("arrowup"));
+    const back = this.pressedKeys.has("s") || (this.presentationMode && this.pressedKeys.has("arrowdown"));
+    const rightKey = this.pressedKeys.has("d") || (this.presentationMode && this.pressedKeys.has("arrowright"));
+    const leftKey = this.pressedKeys.has("a") || (this.presentationMode && this.pressedKeys.has("arrowleft"));
+    const upKey = this.pressedKeys.has("e");
+    const downKey = this.pressedKeys.has("q");
+    const anyMove = fwd || back || rightKey || leftKey || upKey || downKey;
+
     if (this.mode === "orbit") {
+      if (this.presentationMode && (anyMove || this.flyVelocity.lengthSq() > 0.01)) {
+        const look = new THREE.Vector3();
+        this.activeCamera.getWorldDirection(look);
+        const horizFwd = new THREE.Vector3(look.x, look.y, 0);
+        if (horizFwd.lengthSq() < 1e-4) horizFwd.set(0, 1, 0);
+        else horizFwd.normalize();
+        const horizRight = new THREE.Vector3(horizFwd.y, -horizFwd.x, 0).normalize();
+        const dir = new THREE.Vector3();
+        if (fwd) dir.add(horizFwd);
+        if (back) dir.sub(horizFwd);
+        if (rightKey) dir.add(horizRight);
+        if (leftKey) dir.sub(horizRight);
+        if (upKey) dir.z += 1;
+        if (downKey) dir.z -= 1;
+
+        const desired = dir.lengthSq() > 1e-6 ? dir.normalize().multiplyScalar(targetSpeed) : new THREE.Vector3();
+        const damp = 1 - Math.exp(-14 * dt);
+        this.flyVelocity.lerp(desired, damp);
+        if (this.flyVelocity.lengthSq() > 0.01) {
+          const step = this.flyVelocity.clone().multiplyScalar(dt);
+          this.activeCamera.position.add(step);
+          this.orbit.target.add(step);
+          this.syncOtherCameraFromActive();
+          if (this.view !== "free") {
+            this.view = "free";
+            this.emit();
+          }
+          this.onUserMove?.();
+        } else {
+          this.flyVelocity.set(0, 0, 0);
+        }
+      }
       this.orbit.update();
       return;
     }
-    if (this.pressedKeys.size === 0) return;
-
-    const dt = Math.min(0.1, Math.max(0.001, dtSec));
-    const fast = this.pressedKeys.has("shift") ? 3 : 1;
-    const step = 160 * this.speed * fast * dt;
 
     const forward = this.getFlyForward();
     const right = new THREE.Vector3(Math.cos(this.flyYaw), -Math.sin(this.flyYaw), 0).normalize();
     const move = new THREE.Vector3();
+    if (fwd) move.add(forward);
+    if (back) move.sub(forward);
+    if (rightKey) move.add(right);
+    if (leftKey) move.sub(right);
+    if (upKey) move.z += 1;
+    if (downKey) move.z -= 1;
 
-    if (this.pressedKeys.has("w")) move.add(forward);
-    if (this.pressedKeys.has("s")) move.sub(forward);
-    if (this.pressedKeys.has("d")) move.add(right);
-    if (this.pressedKeys.has("a")) move.sub(right);
-    if (this.pressedKeys.has("e")) move.z += 1;
-    if (this.pressedKeys.has("q")) move.z -= 1;
+    const desired = move.lengthSq() > 1e-6 ? move.normalize().multiplyScalar(targetSpeed) : new THREE.Vector3();
+    const damp = this.presentationMode ? 1 - Math.exp(-14 * dt) : 1;
+    this.flyVelocity.lerp(desired, damp);
 
-    if (move.lengthSq() > 1e-6) {
-      move.normalize().multiplyScalar(step);
-      this.perspective.position.add(move);
-      this.orbit.target.add(move);
+    if (this.flyVelocity.lengthSq() > 0.01) {
+      const step = this.flyVelocity.clone().multiplyScalar(dt);
+      this.perspective.position.add(step);
+      this.orbit.target.add(step);
       this.applyFlyLook();
+      this.onUserMove?.();
+    } else {
+      this.flyVelocity.set(0, 0, 0);
     }
   }
 
@@ -469,6 +621,7 @@ export class CameraRig {
     this.domElement.removeEventListener("pointerdown", this.boundPointerDown);
     window.removeEventListener("pointermove", this.boundPointerMove);
     window.removeEventListener("pointerup", this.boundPointerUp);
+    this.domElement.removeEventListener("wheel", this.boundWheel);
     this.domElement.removeEventListener("contextmenu", this.boundContextMenu);
     this.pointerLock.dispose();
     this.orbit.dispose();

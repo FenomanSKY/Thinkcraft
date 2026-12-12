@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tambah state cleanSim/cleanSimHudHidden, aksi stepSim (single-step), dan kecepatan slow-motion hingga 0.05x.
 // [Diubah oleh Gemini - 2026-12-07] Tambah state & aksi undoable untuk Kabel 2D (Bebas Kabel, Rapikan Kabel, rotasi komponen, gerak Uno/Breadboard, netlist resolver saat Start) + Kabel 3D & gasPpm.
 // [Diubah oleh Codex - 2026-11-30] Sediakan timeline simulasi langsung untuk WorldView dan input sensor substep.
 import { create } from "zustand";
@@ -157,6 +158,10 @@ export interface StudioState {
     assistantOpen: boolean;
     /** Collapsible panels (layout icons next to the Workbench title). */
     libraryOpen: boolean; inspectorOpen: boolean; dockOpen: boolean;
+    /** Distraction-free Clean Simulation View (full-viewport 3D simulation without dashboards). */
+    cleanSim: boolean;
+    /** Hide even the floating playback bar inside Clean Simulation View for a 100% unobstructed canvas. */
+    cleanSimHudHidden: boolean;
     /** Resizable panel sizes (null = CSS default). Persisted in localStorage. */
     libW: number | null; inspW: number | null; splitPct: number | null; dockH: number | null;
   };
@@ -226,6 +231,7 @@ export interface StudioState {
   // build + simulation
   compile: () => Promise<boolean>;
   start: () => Promise<void>;
+  stepSim: (ms?: number) => Promise<void>;
   pause: () => void;
   resume: () => void;
   stop: () => void;
@@ -315,7 +321,7 @@ export const useStudio = create<Internal>((set, get) => ({
   pins: {},
   pwm: {},
   partStates: {},
-  ui: { theme: "dark", view: "split", dockTab: "code", selection: null, historyOpen: false, screen: "home", inspect: "part", assistantOpen: false, libraryOpen: true, inspectorOpen: true, dockOpen: true, ...INITIAL_SIZES },
+  ui: { theme: "dark", view: "split", dockTab: "code", selection: null, historyOpen: false, screen: "home", inspect: "part", assistantOpen: false, libraryOpen: true, inspectorOpen: true, dockOpen: true, cleanSim: false, cleanSimHudHidden: false, ...INITIAL_SIZES },
   assistant: {
     providers: [],
     ...loadAssistantPreferences(),
@@ -355,7 +361,7 @@ export const useStudio = create<Internal>((set, get) => ({
       pwm: {},
       partStates: {},
       saveState: { status: "idle" },
-      ui: { ...get().ui, screen: "workbench", selection: null, historyOpen: false },
+      ui: { ...get().ui, screen: "workbench", selection: null, historyOpen: false, cleanSim: false, cleanSimHudHidden: false },
       // Proposals belong to the project they were made for.
       assistant: { ...get().assistant, chat: [], sessionId: null, running: false, activity: [] },
     });
@@ -639,6 +645,52 @@ export const useStudio = create<Internal>((set, get) => ({
     c.send({ type: "setSpeed", multiplier: get().sim.speed });
     c.send({ type: "start" });
   },
+  stepSim: async (ms = 20) => {
+    const curState = get().sim.state;
+    if (curState === "running" || curState === "paused") {
+      sim().send({ type: "step", ms });
+      return;
+    }
+    const { build, doc } = get();
+    if (build.status !== "ok" || build.builtSketch !== doc.sketch) {
+      const ok = await get().compile();
+      if (!ok) return;
+    }
+    const hex = get().build.result?.hex;
+    if (!hex) return;
+    const c = sim();
+    set({ serial: "", plot: [], pins: {}, pwm: {}, partStates: {}, __lineBuf: "" });
+    const curDoc = get().doc;
+    const layout = curDoc.file?.layout ?? {};
+    const pinWorldPositions = new Map<string, { x: number; y: number }>();
+    const nonBoardParts = curDoc.parts.filter((p) => p.kind !== "arduino-uno");
+    nonBoardParts.forEach((p, idx) => {
+      const placement = layout[p.id] ?? { x: 380 + (idx % 3) * 190, y: 40 + Math.floor(idx / 3) * 170 };
+      const pLayout = rotatedPartLayout(p, placement.rot);
+      for (const slot of pLayout.pins) {
+        pinWorldPositions.set(`${p.id}.${slot.name}`, { x: placement.x + slot.x, y: placement.y + slot.y });
+      }
+    });
+    const netAnalysis = solveCircuitNetlist({
+      parts: curDoc.parts,
+      wires: effectiveWires(curDoc),
+      layout,
+      pinWorldPositions,
+      simActive: false,
+    });
+    const ready = netAnalysis.resolvedParts;
+    const readyIds = new Set(ready.map((p) => p.id));
+    c.send({ type: "setParts", parts: ready });
+    c.send({ type: "load", hex });
+    for (const p of curDoc.parts) {
+      if (!readyIds.has(p.id)) continue;
+      for (const [k, v] of Object.entries(p.props)) {
+        if (PERSISTED_INPUTS.has(k) && typeof v === "number") c.send({ type: "partInput", partId: p.id, key: k, value: v });
+      }
+    }
+    c.send({ type: "setSpeed", multiplier: get().sim.speed });
+    c.send({ type: "step", ms });
+  },
   pause: () => sim().send({ type: "pause" }),
   resume: () => sim().send({ type: "start" }),
   stop: () => sim().send({ type: "stop" }),
@@ -647,8 +699,9 @@ export const useStudio = create<Internal>((set, get) => ({
     sim().send({ type: "reset" });
   },
   setSpeed: (m) => {
-    set({ sim: { ...get().sim, speed: m } });
-    sim().send({ type: "setSpeed", multiplier: m });
+    const clamped = Math.round(Math.max(0.05, Math.min(4, Number.isFinite(m) ? m : 1)) * 100) / 100;
+    set({ sim: { ...get().sim, speed: clamped } });
+    sim().send({ type: "setSpeed", multiplier: clamped });
   },
   serialWrite: (text) => sim().send({ type: "serialWrite", text }),
   partInput: (partId, key, value) => {

@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Dukung Clean Simulation View (.clean-sim) tanpa unmount WorldView agar simulasi & fisika 3D tetap hidup mulus saat keluar/masuk view bersih.
 // [Diubah oleh Gemini - 2026-11-29] Wire draggable panel splitters and persisted layout sizes into the Workbench shell.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { fetchHealth, type ServerHealth } from "./api/compile";
@@ -44,6 +45,7 @@ export function App() {
   }, [notice, dismiss]);
 
   const bench = ui.screen === "workbench";
+  const cleanSim = bench && ui.cleanSim;
   const assistantActive = ui.assistantOpen && bench;
   const wideInsp = assistantActive && !ui.historyOpen && ui.inspectorOpen;
   const cls = ["app"];
@@ -51,6 +53,7 @@ export function App() {
   if (bench && !ui.inspectorOpen) cls.push("no-insp");
   if (wideInsp) cls.push("wide-insp");
   if (!bench) cls.push("home-screen");
+  if (cleanSim) cls.push("clean-sim");
 
   const appStyle = {
     ...(ui.libW !== null ? { "--lib-user": `${ui.libW}px` } : {}),
@@ -112,7 +115,7 @@ export function App() {
             </div>
           </div>
           <div ref={centerRef} className={`center view-${ui.view}`}>
-            {(ui.view === "split" || ui.view === "world") && <WorldView mode="world" />}
+            {(cleanSim || ui.view === "split" || ui.view === "world") && <WorldView mode="world" />}
             {ui.view === "split" && (
               <Splitter
                 className="splitter-split"
@@ -167,10 +170,10 @@ export function App() {
         {ui.inspectorOpen && <Inspector />}
       </>}
       <StatusBar health={health} />
-      {notice && (
-        <div className="toast" role="status">
+      {notice && !(cleanSim && ui.cleanSimHudHidden) && (
+        <div className={cleanSim ? "toast cleansim-notice" : "toast"} role="status">
           {notice.text}
-          {notice.entryId > 0 && <button className="link" onClick={undo}>Undo</button>}
+          {notice.entryId > 0 && !cleanSim && <button className="link" onClick={undo}>Undo</button>}
         </div>
       )}
     </div>

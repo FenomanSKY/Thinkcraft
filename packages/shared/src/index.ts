@@ -45,14 +45,16 @@ export type PinId =
 
 export type SimState = "idle" | "running" | "paused" | "stopped" | "error";
 
+// [Diubah oleh Gemini - 2026-12-12] Tambah perintah SimCommand "step" (single-step saat jeda) dan rentang kecepatan 0.05x..4x untuk mode simulasi slow-motion.
 /** Commands the UI sends to the simulator (worker or direct). */
 export type SimCommand =
   | { type: "load"; hex: string }
   | { type: "start" }
   | { type: "pause" }
+  | { type: "step"; ms?: number }
   | { type: "reset" }
   | { type: "stop" }
-  | { type: "setSpeed"; multiplier: number } // 0.1 .. 4, 1 = real time
+  | { type: "setSpeed"; multiplier: number } // 0.05 .. 4, 1 = real time
   | { type: "serialWrite"; text: string }
   | { type: "partInput"; partId: string; key: string; value: number | boolean };
 

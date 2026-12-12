@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tambah ikon cinema, step, camera, eyeOff, fullscreen, compress, follow, dan help untuk Clean Simulation View.
 // [Diubah oleh Gemini - 2026-12-07] Tambah ikon magnet, cable, tidy (rapikan kabel) dan 3 thumbnail komponen pasif (resistor, capacitor, diode).
 // [Diubah oleh Gemini - 2026-11-29] Added 32 distinct 28x28 part thumbnails for full 43-part catalog coverage in dark & light themes.
 // Generated from design/prototype/art.js (original illustrations made for Rakit Studio); extended with
@@ -76,7 +77,15 @@ export const ICON_PATHS = {
  "moon": "M19 15A8 8 0 0 1 9 4a9 9 0 1 0 10 11Z",
  "magnet": "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4H6Zm0 4h4m4 0h4",
  "cable": "M4 6a2 2 0 1 0 0 .1M20 18a2 2 0 1 0 0 .1M6 6h5a3 3 0 0 1 3 3v6a3 3 0 0 0 3 3h1",
- "tidy": "M4 6h16M4 12h10m4 0 2-2m-2 2 2 2M4 18h16"
+ "tidy": "M4 6h16M4 12h10m4 0 2-2m-2 2 2 2M4 18h16",
+ "cinema": "M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm7 3 6 3-6 3Z",
+ "step": "m6 5 10 7-10 7Zm12 0v14",
+ "camera": "M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Zm11 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+ "eyeOff": "M3 3l18 18M10.6 10.6a3 3 0 0 0 2.8 2.8M6.5 6.8C4.4 8.2 3 10.1 2 12c2.8 4.4 6.2 6.8 10 6.8 1.9 0 3.7-.6 5.4-1.7M9.9 5.3A9.6 9.6 0 0 1 12 5.2c3.8 0 7.2 2.4 10 6.8-.7 1.1-1.6 2.2-2.6 3.1",
+ "fullscreen": "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+ "compress": "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
+ "follow": "M12 3v4m0 10v4M3 12h4m10 0h4m-4 0a5 5 0 1 1-10 0 5 5 0 1 1 10 0Zm-3 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+ "help": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-2.5-11.5a2.6 2.6 0 0 1 5.1.8c0 1.8-2.6 2.1-2.6 3.7m0 3h.01"
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

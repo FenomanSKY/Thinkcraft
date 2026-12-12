@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tambah mode Presentasi/Simulasi Bersih (setPresentationMode, setGridVisible, setFollowObject, captureSnapshot, getCameraSnapshot), interpolasi pose 60fps untuk slow-motion, dan dukungan single-step saat jeda.
 // [Diubah oleh Gemini - 2026-12-07] Tambah fitur Magnet snap/align 3D ala Tinkercad (center XY, edge flush, surface Z, Drop D, & panduan garis 3D).
 // [Diubah oleh Gemini - 2026-12-06] Integrasi overlay visual 3D sensor/connector/hubungan, klik badge, dan handle adjust langsung (sudut, pivot, stroke, range, arah sinar).
 // [Diubah oleh Codex - 2026-11-30] Antrikan perubahan runtime pada clock MCU dan perbarui visual sekali per frame.
@@ -76,6 +77,7 @@ import {
 import {
   CameraRig,
   type CameraMode,
+  type CameraPoseSnapshot,
   type CameraStateSnapshot,
   type ProjectionMode,
   type ViewPreset,
@@ -139,6 +141,8 @@ export interface WorldEvents {
   magnetChange: boolean;
   /** Emitted when a 3D cable is selected or deselected. */
   cableSelect: string | null;
+  /** Emitted when the followed camera target changes (Clean Simulation View). */
+  followChange: string | null;
 }
 
 export interface WorldController {
@@ -169,6 +173,19 @@ export interface WorldController {
   fit(target: "selection" | "all"): void;
   viewFrom(preset: ViewPreset): void;
   resetCamera(): void;
+  /** Clean presentation / simulation showcase mode (hides default viewport chrome, enables free left-drag orbit & smooth WASD/QE flight). */
+  setPresentationMode(enabled: boolean): void;
+  isPresentationMode(): boolean;
+  /** Toggle visibility of the floor workplane grid & axes. */
+  setGridVisible(visible: boolean): void;
+  isGridVisible(): boolean;
+  /** Track a moving 3D object smoothly while keeping full orbit/zoom freedom. */
+  setFollowObject(id: string | null): void;
+  getFollowObject(): string | null;
+  /** Render a fresh frame and return a PNG data URL of the 3D viewport. */
+  captureSnapshot(): string;
+  /** Return current camera mode, speed, position, target, and follow target. */
+  getCameraSnapshot(): CameraPoseSnapshot;
 
   setObjectState(id: string, state: ObjectRuntimeState): void;
   setSensors(specs: readonly SensorSpec[]): void;
@@ -190,14 +207,14 @@ export interface WorldController {
   setPhysicsRunning(running: boolean): void;
   /** Throw away physics state: every object returns to its SceneDoc pose. */
   resetPhysics(): void;
-  /** Physics time multiplier (follows the simulation speed), 0.25–4. */
+  /** Physics time multiplier (follows the simulation speed), 0.05–4. */
   setPhysicsSpeed(multiplier: number): void;
   /**
    * Drive physics from an external clock (the simulated MCU time) instead of wall time × speed:
    * physics completes fixed steps up to the new time before calling apply.
-   * Pass `null` to go back to the wall clock.
+   * Pass `null` to go back to the wall clock. Pass `{ force: true }` to step while paused.
    */
-  advancePhysics(seconds: number | null, apply?: () => void): void;
+  advancePhysics(seconds: number | null, apply?: () => void, options?: { force?: boolean }): void;
   /** Start/stop a conveyor (object with meta.conveyor). */
   setConveyorRunning(objectId: string, running: boolean): void;
   isPhysicsRunning(): boolean;
@@ -260,6 +277,11 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   let selectedCableId: string | null = null;
   let cableStartObjectId: string | null = null;
   let cableActivity: CableRuntimeActivity = {};
+  let presentationMode = false;
+  let gridVisible = true;
+  let followObjectId: string | null = null;
+  let lastFollowCenter: THREE.Vector3 | null = null;
+  let followPullRemaining = 0;
   let disposed = false;
 
   const listeners: { [K in keyof WorldEvents]: Set<(payload: WorldEvents[K]) => void> } = {
@@ -271,6 +293,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     adjust: new Set(),
     magnetChange: new Set(),
     cableSelect: new Set(),
+    followChange: new Set(),
   };
 
   function emit<K extends keyof WorldEvents>(event: K, payload: WorldEvents[K]): void {
@@ -377,9 +400,14 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
   let physicsRunning = false;
   let physicsSpeed = 1;
   /** Pending external-clock time (seconds); null = wall clock × physicsSpeed. */
-  const physicsClock = new PhysicsClock(() => physicsRunning && physics !== null, stepPhysics);
+  const physicsClock = new PhysicsClock(
+    (force) => physics !== null && (physicsRunning || Boolean(force)),
+    (dt, force) => stepPhysics(dt, force),
+  );
+  const prevPhysicsPoses = new Map<string, PhysicsPose>();
   const physicsPoses = new Map<string, PhysicsPose>();
   let physicsVisualsDirty = false;
+  let lastAppliedAlpha = 1;
   const conveyorOverrides = new Map<string, boolean>();
   let physicsEpoch = 0;
 
@@ -412,6 +440,8 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     physics?.dispose();
     physics = null;
     physicsVisualsDirty = false;
+    prevPhysicsPoses.clear();
+    lastAppliedAlpha = 1;
     for (const entry of meshEntries.values()) entry.conveyor?.animate();
     if (physicsPoses.size) {
       const ids = [...physicsPoses.keys()];
@@ -424,30 +454,41 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     }
   }
 
-  function stepPhysics(dt: number): void {
-    if (!physics || !physicsRunning) return;
+  function stepPhysics(dt: number, force = false): void {
+    if (!physics || (!physicsRunning && !force)) return;
     for (const id of physics.kinematicIds) {
       const obj = sceneDoc.objects.find((o) => o.id === id);
       if (!obj) continue;
       const rt = runtimeStates.get(id);
       physics.setKinematic(id, rt?.position ?? obj.transform.position, rt?.rotationDeg ?? obj.transform.rotationDeg);
     }
+    const beforeTime = physics.time;
     physics.step(dt);
-    physicsVisualsDirty = true;
+    if (physics.time > beforeTime) {
+      prevPhysicsPoses.clear();
+      for (const [id, pose] of physicsPoses) prevPhysicsPoses.set(id, pose);
+      for (const [id, pose] of physics.poses()) physicsPoses.set(id, pose);
+      physicsVisualsDirty = true;
+      invalidate(100);
+    }
     for (const e of physics.drainSensorEvents()) emit("sensor", e);
   }
 
   function refreshPhysicsVisuals(): void {
-    if (!physics || !physicsVisualsDirty) return;
+    if (!physics) return;
+    const alpha = physicsRunning ? physicsClock.interpolationAlpha() : 1;
+    const interpChanged =
+      physicsRunning && prevPhysicsPoses.size > 0 && Math.abs(alpha - lastAppliedAlpha) > 1e-4;
+    if (!physicsVisualsDirty && !interpChanged) return;
     physicsVisualsDirty = false;
+    lastAppliedAlpha = alpha;
     for (const [id, entry] of meshEntries) {
       entry.conveyor?.animate(physics.conveyorMotion(id));
     }
-    for (const [id, pose] of physics.poses()) {
-      physicsPoses.set(id, pose);
+    for (const id of physicsPoses.keys()) {
       const obj = sceneDoc.objects.find((o) => o.id === id);
       const entry = meshEntries.get(id);
-      if (obj && entry) applyEntryTransform(entry, obj);
+      if (obj && entry) applyEntryTransform(entry, obj, alpha);
     }
   }
   const csgNormalizedCache = new Map<string, RawTriangleMesh>();
@@ -458,9 +499,17 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     hudRef?.setCameraState(camState);
     emit("cameraChange", camState);
   });
+  cameraRig.setOnUserMove(() => {
+    if (followObjectId !== null) {
+      followObjectId = null;
+      lastFollowCenter = null;
+      followPullRemaining = 0;
+      emit("followChange", null);
+    }
+  });
 
   let editingEnabled = true;
-  const canEdit = () => editingEnabled && !physicsRunning && !disposed;
+  const canEdit = () => editingEnabled && !physicsRunning && !presentationMode && !disposed;
   const editHint = "Stop the simulation to edit";
   const canvas = renderer.domElement;
   canvas.dataset.tool = tool;
@@ -896,7 +945,10 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     return buildNormalizedParametricMesh("box");
   }
 
-  function applyEntryTransform(entry: SceneMeshEntry, obj: SceneObject): void {
+  const _tmpQuatA = new THREE.Quaternion();
+  const _tmpQuatB = new THREE.Quaternion();
+
+  function applyEntryTransform(entry: SceneMeshEntry, obj: SceneObject, interpAlpha = 1): void {
     const rt = runtimeStates.get(obj.id);
     const pos = rt?.position ?? obj.transform.position;
     const rotDeg = rt?.rotationDeg ?? obj.transform.rotationDeg;
@@ -923,11 +975,27 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     }
 
     // Physics owns dynamic bodies while it runs: position (object origin) + quaternion.
+    // During slow-motion, interpolate smoothly between previous and current fixed ticks at 60 fps.
     const pose = physicsPoses.get(obj.id);
     if (pose) {
       const jp = obj.joint?.pivot ?? [0, 0, 0];
-      entry.pivot.position.set(pose.position[0] + jp[0], pose.position[1] + jp[1], pose.position[2] + jp[2]);
-      entry.pivot.quaternion.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]);
+      const prev = interpAlpha < 0.999 ? prevPhysicsPoses.get(obj.id) : undefined;
+      const dx = prev ? pose.position[0] - prev.position[0] : 0;
+      const dy = prev ? pose.position[1] - prev.position[1] : 0;
+      const dz = prev ? pose.position[2] - prev.position[2] : 0;
+      if (prev && dx * dx + dy * dy + dz * dz < 10_000) {
+        entry.pivot.position.set(
+          prev.position[0] + dx * interpAlpha + jp[0],
+          prev.position[1] + dy * interpAlpha + jp[1],
+          prev.position[2] + dz * interpAlpha + jp[2],
+        );
+        _tmpQuatA.set(prev.quaternion[0], prev.quaternion[1], prev.quaternion[2], prev.quaternion[3]);
+        _tmpQuatB.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]);
+        entry.pivot.quaternion.copy(_tmpQuatA).slerp(_tmpQuatB, interpAlpha);
+      } else {
+        entry.pivot.position.set(pose.position[0] + jp[0], pose.position[1] + jp[1], pose.position[2] + jp[2]);
+        entry.pivot.quaternion.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]);
+      }
     }
 
     entry.mesh.scale.set(sx, sy, sz);
@@ -963,7 +1031,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
           entry.glowLight.visible = true;
         }
       } else {
-        const isSelected = selectedIds.includes(obj.id);
+        const isSelected = !presentationMode && selectedIds.includes(obj.id);
         mat.emissive.set(isSelected ? tokens.accent : "#000000");
         mat.emissiveIntensity = isSelected ? 0.14 : 0;
         if (entry.glowLight) entry.glowLight.visible = false;
@@ -1165,7 +1233,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       const entry = meshEntries.get(obj.id);
       if (!entry) continue;
       applyEntryTransform(entry, preview.get(obj.id) ?? obj);
-      if (selectedIds.includes(obj.id) && !obj.hidden) {
+      if (!presentationMode && selectedIds.includes(obj.id) && !obj.hidden) {
         const frame = editFrame(entry);
         const box = createDashedSelectionBox(new THREE.Box3(frame.half.clone().negate(), frame.half), tokens.accent);
         box.position.copy(frame.center);
@@ -1390,7 +1458,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
 
   // ---------- Pintasan Keyboard Lokal Canvas (V/G/R, Delete) ----------
   const onRootKeyDown = (e: KeyboardEvent) => {
-    if (cameraRig.getState().mode === "fly") return;
+    if (presentationMode || cameraRig.getState().mode === "fly") return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
       return;
@@ -1469,6 +1537,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     threeScene.remove(gridGroup);
     disposeObject3D(gridGroup);
     gridGroup = buildWorkplaneGrid(tokens);
+    gridGroup.visible = gridVisible;
     threeScene.add(gridGroup);
 
     holeTexture?.dispose();
@@ -1533,6 +1602,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     lastTime = now;
 
     cameraRig.update(dt);
+    if (cameraRig.hasActiveMotion()) invalidate(100);
     if (physicsRunning && physics) {
       physicsClock.frame(Math.min(dt, 0.1) * physicsSpeed);
       invalidate(50);
@@ -1551,6 +1621,45 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       overlayManager.invalidate();
     }
     runtimeVisualsDirty.clear();
+
+    // Smooth camera tracking when following a 3D object (e.g. a rolling tomato in Clean Simulation View)
+    if (followObjectId) {
+      const fEntry = meshEntries.get(followObjectId);
+      const fObj = sceneDoc.objects.find((o) => o.id === followObjectId);
+      if (!fEntry || !fObj || fObj.hidden) {
+        followObjectId = null;
+        lastFollowCenter = null;
+        followPullRemaining = 0;
+        emit("followChange", null);
+      } else {
+        const fBox = computeEntryWorldBox(fEntry);
+        if (!fBox.isEmpty()) {
+          const center = fBox.getCenter(new THREE.Vector3());
+          if (!lastFollowCenter) {
+            lastFollowCenter = center.clone();
+          } else {
+            const dx = center.x - lastFollowCenter.x;
+            const dy = center.y - lastFollowCenter.y;
+            const dz = center.z - lastFollowCenter.z;
+            lastFollowCenter.copy(center);
+            if (dx * dx + dy * dy + dz * dz > 1e-8) {
+              cameraRig.translateBoth(dx, dy, dz);
+              invalidate(50);
+            }
+          }
+          if (followPullRemaining > 0) {
+            const pullAlpha = 1 - Math.exp(-10 * Math.min(dt, 0.05));
+            const curTarget = cameraRig.orbit.target;
+            const px = (center.x - curTarget.x) * pullAlpha;
+            const py = (center.y - curTarget.y) * pullAlpha;
+            const pz = (center.z - curTarget.z) * pullAlpha;
+            cameraRig.translateBoth(px, py, pz);
+            followPullRemaining = Math.max(0, followPullRemaining - dt);
+            invalidate(50);
+          }
+        }
+      }
+    }
     if (!cameraMoved() && now > activeUntil && now - lastRenderAt < IDLE_RENDER_MS) return;
     lastRenderAt = now;
 
@@ -1590,7 +1699,7 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       !primaryObj.hidden && !primaryObj.locked && cameraRig.getState().mode === "orbit" ? editFrame(primaryEntry) : null;
 
     const badges: { id: string; badge: string; anchor: THREE.Vector3; selected: boolean }[] = [];
-    if (mode === "world" && overlayProjection.badges.length === 0) {
+    if (mode === "world" && overlayManager.getOptions().visible && overlayProjection.badges.length === 0) {
       for (const obj of sceneDoc.objects) {
         const badge = typeof obj.meta?.badge === "string" ? obj.meta.badge : null;
         if (!badge || obj.hidden) continue;
@@ -1915,7 +2024,78 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
     },
 
     resetCamera(): void {
+      followObjectId = null;
+      lastFollowCenter = null;
+      followPullRemaining = 0;
+      emit("followChange", null);
       cameraRig.reset();
+    },
+
+    setPresentationMode(enabled: boolean): void {
+      const next = Boolean(enabled);
+      if (presentationMode === next) return;
+      presentationMode = next;
+      if (next) {
+        finishGesture(false);
+        hud.closeDimensionEditor();
+      } else if (followObjectId !== null) {
+        followObjectId = null;
+        lastFollowCenter = null;
+        followPullRemaining = 0;
+        emit("followChange", null);
+      }
+      rootEl.classList.toggle("rk3d-clean", next);
+      rootEl.classList.toggle("rk3d-readonly", !canEdit());
+      cameraRig.setPresentationMode(next);
+      rebuildSelectionHighlights();
+      overlayManager.invalidate();
+    },
+
+    isPresentationMode(): boolean {
+      return presentationMode;
+    },
+
+    setGridVisible(visible: boolean): void {
+      gridVisible = Boolean(visible);
+      gridGroup.visible = gridVisible;
+    },
+
+    isGridVisible(): boolean {
+      return gridVisible;
+    },
+
+    setFollowObject(id: string | null): void {
+      const validId = id && sceneDoc.objects.some((o) => o.id === id && !o.hidden) ? id : null;
+      if (followObjectId === validId) return;
+      followObjectId = validId;
+      lastFollowCenter = null;
+      followPullRemaining = validId ? 0.55 : 0;
+      if (validId) {
+        const entry = meshEntries.get(validId);
+        if (entry) {
+          const box = computeEntryWorldBox(entry);
+          if (!box.isEmpty()) lastFollowCenter = box.getCenter(new THREE.Vector3());
+        }
+      }
+      emit("followChange", followObjectId);
+    },
+
+    getFollowObject(): string | null {
+      return followObjectId;
+    },
+
+    captureSnapshot(): string {
+      renderer.render(threeScene, cameraRig.activeCamera);
+      return renderer.domElement.toDataURL("image/png");
+    },
+
+    getCameraSnapshot(): CameraPoseSnapshot {
+      return {
+        ...cameraRig.getState(),
+        position: cameraRig.getPosition(),
+        target: cameraRig.getTarget(),
+        followObjectId,
+      };
     },
 
     setPhysicsRunning(running: boolean): void {
@@ -1934,12 +2114,13 @@ export function createWorld(container: HTMLElement, opts: WorldOptions = {}): Wo
       if (physicsRunning) ensurePhysics();
     },
 
-    advancePhysics(seconds: number | null, apply?: () => void): void {
-      physicsClock.advance(seconds, apply);
+    advancePhysics(seconds: number | null, apply?: () => void, options?: { force?: boolean }): void {
+      if (options?.force && !physics) ensurePhysics();
+      physicsClock.advance(seconds, apply, options);
     },
 
     setPhysicsSpeed(multiplier: number): void {
-      physicsSpeed = Math.min(4, Math.max(0.25, Number.isFinite(multiplier) ? multiplier : 1));
+      physicsSpeed = Math.min(4, Math.max(0.05, Number.isFinite(multiplier) ? multiplier : 1));
     },
 
     setConveyorRunning(objectId: string, running: boolean): void {

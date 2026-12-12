@@ -1,4 +1,4 @@
-// [Diubah oleh Gemini - 2026-12-12] Hapus path lokal hardcoded agar skrip 100% portabel lintas mesin.
+// [Diubah oleh Gemini - 2026-12-12] Hapus path lokal hardcoded & rapikan tata letak 4-zona Circuit 2D (0 kabel tumpuk/menembus komponen, key layout.uno eksak).
 // [Diubah oleh Gemini - 2026-12-10] Generator proyek Sortir Tomat v5.1 (Industrial Bulk Hopper · 10 Tomat, 100% Sinkron 3D <-> Circuit 2D <-> Firmware):
 // Arsitektur Wadah Hopper Kompak + Rotary Star-Wheel Singulator Industri:
 // 1. Wadah Hopper Corong Asimetris kompak (324 x 210 mm, hemat ~456 mm panjang mesin!) menampung 10+ tomat bertumpuk 2 lapis + kaki penyangga rapat 0 mm
@@ -547,106 +547,152 @@ function buildScene() {
 }
 
 function buildProject() {
+  // Pin sinyal tetap tercatat di part.pins untuk badge overlay 3D; semua jalur 5V/GND/S0/S1 disalurkan NYATA via Breadboard 400-lubang di wires[] agar 0 kabel legacy duplikat!
   const parts = [
     { id: "uno", kind: "arduino-uno", pins: {}, props: {} },
-    { id: "motor_infeed", kind: "dc-motor", pins: { en: "D2", vcc: "5V", gnd: "GND" }, props: { maxRpm: 300, inertiaMs: 15 } },
-    { id: "motor_sing", kind: "dc-motor", pins: { en: "D11", vcc: "5V", gnd: "GND" }, props: { maxRpm: 20, inertiaMs: 0 } },
-    { id: "motor_belt", kind: "dc-motor", pins: { en: "D3", vcc: "5V", gnd: "GND" }, props: { maxRpm: 300, inertiaMs: 15 } },
-    { id: "servo1", kind: "servo", pins: { signal: "D4", vcc: "5V", gnd: "GND" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
-    { id: "servo2", kind: "servo", pins: { signal: "D5", vcc: "5V", gnd: "GND" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
-    { id: "servo3", kind: "servo", pins: { signal: "D6", vcc: "5V", gnd: "GND" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
-    { id: "servo4", kind: "servo", pins: { signal: "D8", vcc: "5V", gnd: "GND" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
-    { id: "force1", kind: "fsr", pins: { signal: "A0", vcc: "5V", gnd: "GND" }, props: { forceN: 0 } },
-    { id: "pot1", kind: "potentiometer", pins: { wiper: "A1", vcc: "5V", gnd: "GND" }, props: { position: 0.5 } },
-    { id: "gas1", kind: "mq-2", pins: { analog: "A2", vcc: "5V", gnd: "GND" }, props: { gasPpm: 250, threshold: 1500 } },
+    { id: "motor_infeed", kind: "dc-motor", pins: { en: "D2" }, props: { maxRpm: 300, inertiaMs: 15 } },
+    { id: "motor_sing", kind: "dc-motor", pins: { en: "D11" }, props: { maxRpm: 20, inertiaMs: 0 } },
+    { id: "motor_belt", kind: "dc-motor", pins: { en: "D3" }, props: { maxRpm: 300, inertiaMs: 15 } },
+    { id: "servo1", kind: "servo", pins: { signal: "D4" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
+    { id: "servo2", kind: "servo", pins: { signal: "D5" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
+    { id: "servo3", kind: "servo", pins: { signal: "D6" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
+    { id: "servo4", kind: "servo", pins: { signal: "D8" }, props: { initialAngle: 0, minPulseUs: 544, maxPulseUs: 2400 } },
+    { id: "force1", kind: "fsr", pins: { signal: "A0" }, props: { forceN: 0 } },
+    { id: "pot1", kind: "potentiometer", pins: { wiper: "A1" }, props: { position: 0.5 } },
+    { id: "gas1", kind: "mq-2", pins: { analog: "A2" }, props: { gasPpm: 250, threshold: 1500 } },
     {
       id: "color1",
       kind: "tcs3200",
-      pins: { s0: "5V", s1: "GND", s2: "D9", s3: "D10", out: "D13", vcc: "5V", gnd: "GND" },
+      pins: { s2: "D9", s3: "D10", out: "D13" },
       props: { r: 0, g: 0, b: 0, distanceMm: 16, referenceDistanceMm: 16, fullScaleFreqHz: 50000 },
     },
-    { id: "laser1", kind: "ir-obstacle", pins: { out: "D7", vcc: "5V", gnd: "GND" }, props: { detected: false } },
-    { id: "estop1", kind: "push-button", pins: { pin: "D12", gnd: "GND" }, props: { pull: "pullup" } },
+    { id: "laser1", kind: "ir-obstacle", pins: { out: "D7" }, props: { detected: false } },
+    { id: "estop1", kind: "push-button", pins: { pin: "D12" }, props: { pull: "pullup" } },
     { id: "res_led1", kind: "resistor", pins: {}, props: { resistanceOhms: 220 } },
     { id: "led1", kind: "led", pins: {}, props: { color: "green" } },
-    { id: "lcd1", kind: "lcd-i2c", pins: { sda: "A4", scl: "A5", vcc: "5V", gnd: "GND" }, props: { address: "0x27", cols: 16, rows: 2 } },
+    { id: "lcd1", kind: "lcd-i2c", pins: { sda: "A4", scl: "A5" }, props: { address: "0x27", cols: 16, rows: 2 } },
   ];
 
-  // Distribute all 5V / GND rails cleanly across the 400-hole breadboard (zero 15-wire pileup on uno.5V/GND)
-  // and wire led1 through a 220 Ohm series resistor (res_led1) for safe ~11.4 mA current & 0 over-current warnings!
+  // Layout 4-Zona Simetris & Lega (Kiri = 4 Sensor, Atas = Control Cabinet, Tengah = Arduino Uno + Breadboard, Kanan = 4 Servo + 3 Motor)
+  const layout = {
+    uno: { x: 470, y: 295 },
+    breadboard: { x: 458, y: 565 },
+
+    // Zona Kiri: 3 Sensor + Laser (koridor kiri x=10..86 untuk pin kiri color1, koridor dalam x=265..445 ke Uno/BB)
+    force1: { x: 96, y: 42 },
+    gas1: { x: 84, y: 248 },
+    color1: { x: 90, y: 405 },
+    laser1: { x: 84, y: 605 },
+
+    // Zona Atas Tengah: Control Cabinet (koridor bus digital atas y=154..284, koridor LCD bebas di x=912..1004)
+    estop1: { x: 418, y: 22 },
+    pot1: { x: 545, y: 12 },
+    res_led1: { x: 690, y: 36 },
+    led1: { x: 790, y: 18 },
+    lcd1: { x: 1010, y: 16 },
+
+    // Zona Kanan Kolom 1: 4x Servo Diverter Bin 1..4 (pin kiri di x=1066)
+    servo1: { x: 1060, y: 185 },
+    servo2: { x: 1060, y: 315 },
+    servo3: { x: 1060, y: 445 },
+    servo4: { x: 1060, y: 575 },
+
+    // Zona Kanan Kolom 2: 3x Motor DC (pin kiri di x=1306, vcc/gnd bawah)
+    motor_infeed: { x: 1300, y: 185 },
+    motor_belt: { x: 1300, y: 365 },
+    motor_sing: { x: 1300, y: 545 },
+  };
+
+  // Helper koordinat lubang rel breadboard (presisi sesuai breadboard.ts)
+  const bbRailX = (idx) => {
+    const g = Math.floor((idx - 1) / 5);
+    const j = (idx - 1) % 5;
+    return Math.round((layout.breadboard.x + 24 + (1 + g * 6 + j) * 9.8) * 10) / 10;
+  };
+  const bbTpY = layout.breadboard.y + 12;
+  const bbTnY = layout.breadboard.y + 20.5;
+  const bbBpY = layout.breadboard.y + 131.5;
+  const bbBnY = layout.breadboard.y + 140;
+  const wp = (...pts) => pts.map(([x, y]) => ({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }));
+
+  // Distribusi 5V / GND lewat Breadboard 400-lubang + jalur bus ortogonal eksklusif (0 tumpuk, 0 tembus komponen!)
   const wires = [
-    // Breadboard power bus feeders & top-to-bottom rail jumpers
-    { from: "uno.5V", to: "bb.tp_1", color: "#ef4444" },
-    { from: "uno.GND", to: "bb.tn_1", color: "#1f2937" },
-    { from: "bb.tp_25", to: "bb.bp_25", color: "#ef4444" },
-    { from: "bb.tn_25", to: "bb.bn_25", color: "#1f2937" },
+    // --- 0. Feeder Daya Utama Uno <-> Rel Breadboard (lurus bersih!) ---
+    { from: "uno.5V", to: "bb.tp_11", color: "#ef4444", curved: false, waypoints: wp([607.5, 538], [bbRailX(11), 538]) },
+    { from: "uno.GND", to: "bb.tn_12", color: "#475569", curved: false, waypoints: wp([623, 548], [bbRailX(12), 548]) },
+    { from: "bb.tp_25", to: "bb.bp_25", color: "#ef4444", curved: false, waypoints: wp([802, bbTpY], [802, bbBpY]) },
+    { from: "bb.tn_25", to: "bb.bn_25", color: "#475569", curved: false, waypoints: wp([814, bbTnY], [814, bbBnY]) },
 
-    // Sensors + LCD + E-Stop + LED (top breadboard power rail)
-    { from: "uno.A0", to: "force1.signal", color: "#f59e0b" },
-    { from: "bb.tp_3", to: "force1.vcc", color: "#ef4444" },
-    { from: "bb.tn_3", to: "force1.gnd", color: "#1f2937" },
+    // --- 1. Zona Kiri: Force Pad FSR (A0) ---
+    { from: "uno.A0", to: "force1.signal", color: "#f59e0b", curved: false, waypoints: wp([654.5, 476], [386, 476], [386, 170], [130, 170]) },
+    { from: "bb.tp_2", to: "force1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(2), 550], [326, 550], [326, 180], [158, 180]) },
+    { from: "bb.tn_2", to: "force1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(2), 540], [314, 540], [314, 190], [186, 190]) },
 
-    { from: "uno.A1", to: "pot1.wiper", color: "#2dd4bf" },
-    { from: "bb.tp_6", to: "pot1.vcc", color: "#ef4444" },
-    { from: "bb.tn_6", to: "pot1.gnd", color: "#1f2937" },
+    // --- 2. Zona Kiri: Gas Sensor MQ-2 (A2) ---
+    { from: "uno.A2", to: "gas1.analog", color: "#84cc16", curved: false, waypoints: wp([685.5, 488], [372, 488], [372, 372], [114, 372]) },
+    { from: "bb.tp_4", to: "gas1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(4), 526], [302, 526], [302, 382], [173, 382]) },
+    { from: "bb.tn_4", to: "gas1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(4), 514], [290, 514], [290, 392], [202, 392]) },
 
-    { from: "uno.A2", to: "gas1.analog", color: "#84cc16" },
-    { from: "bb.tp_9", to: "gas1.vcc", color: "#ef4444" },
-    { from: "bb.tn_9", to: "gas1.gnd", color: "#1f2937" },
+    // --- 3. Zona Kiri: Warna TCS3200 (D9, D10, D13, S0=5V, S1=GND) — lewat koridor bebas y=206..230 di atas gas1! ---
+    { from: "bb.tp_6", to: "color1.s0", color: "#ef4444", curved: false, waypoints: wp([bbRailX(6), 546], [412, 546], [412, 574], [58, 574], [58, 441]) },
+    { from: "bb.tn_6", to: "color1.s1", color: "#475569", curved: false, waypoints: wp([bbRailX(6), 556], [424, 556], [424, 586], [46, 586], [46, 459]) },
+    { from: "uno.D9", to: "color1.s2", color: "#60a5fa", curved: false, waypoints: wp([603.5, 232], [34, 232], [34, 477]) },
+    { from: "uno.D10", to: "color1.s3", color: "#34d399", curved: false, waypoints: wp([588, 220], [22, 220], [22, 495]) },
+    { from: "uno.D13", to: "color1.out", color: "#38bdf8", curved: false, waypoints: wp([541.5, 208], [10, 208], [10, 513]) },
+    { from: "bb.tp_8", to: "color1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(8), 548], [274, 548], [146, 548]) },
+    { from: "bb.tn_8", to: "color1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(8), 558], [262, 558], [186, 558]) },
 
-    { from: "bb.tp_12", to: "color1.s0", color: "#ef4444" },
-    { from: "bb.tn_12", to: "color1.s1", color: "#1f2937" },
-    { from: "uno.D9", to: "color1.s2", color: "#60a5fa" },
-    { from: "uno.D10", to: "color1.s3", color: "#34d399" },
-    { from: "uno.D13", to: "color1.out", color: "#38bdf8" },
-    { from: "bb.tp_14", to: "color1.vcc", color: "#ef4444" },
-    { from: "bb.tn_14", to: "color1.gnd", color: "#1f2937" },
+    // --- 4. Zona Kiri: Laser Break-Beam (D7) ---
+    { from: "uno.D7", to: "laser1.out", color: "#f43f5e", curved: false, waypoints: wp([644.5, 268], [398, 268], [398, 728], [122, 728]) },
+    { from: "bb.tp_9", to: "laser1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(9), 502], [340, 502], [340, 740], [157, 740]) },
+    { from: "bb.tn_9", to: "laser1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(9), 492], [354, 492], [354, 752], [192, 752]) },
 
-    { from: "uno.D7", to: "laser1.out", color: "#38bdf8" },
-    { from: "bb.tp_17", to: "laser1.vcc", color: "#ef4444" },
-    { from: "bb.tn_17", to: "laser1.gnd", color: "#1f2937" },
+    // --- 5. Zona Atas: Control Cabinet (E-Stop D12, Pot A1, LED+220R A3, LCD I2C A4/A5) ---
+    { from: "uno.D12", to: "estop1.pin", color: "#dc2626", curved: false, waypoints: wp([557, 162], [454, 162]) },
+    { from: "bb.tn_15", to: "estop1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(15), 544], [442, 544], [442, 148], [492, 148]) },
 
-    { from: "uno.D12", to: "estop1.pin", color: "#dc2626" },
-    { from: "bb.tn_19", to: "estop1.gnd", color: "#1f2937" },
+    { from: "uno.A1", to: "pot1.wiper", color: "#2dd4bf", curved: false, waypoints: wp([670, 500], [898, 500], [898, 144], [606, 144]) },
+    { from: "bb.tp_17", to: "pot1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(17), 532], [936, 532], [936, 134], [577, 134]) },
+    { from: "bb.tn_17", to: "pot1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(17), 544], [948, 544], [948, 152], [635, 152]) },
 
-    // LED Status via 220 Ohm series resistor (A3 -> res_led1 -> led1 -> GND rail)
-    { from: "uno.A3", to: "res_led1.t1", color: "#22c55e" },
-    { from: "res_led1.t2", to: "led1.anode", color: "#22c55e" },
-    { from: "led1.cathode", to: "bb.tn_21", color: "#1f2937" },
+    { from: "uno.A3", to: "res_led1.t1", color: "#22c55e", curved: false, waypoints: wp([701, 512], [910, 512], [910, 164], [712.4, 164]) },
+    { from: "res_led1.t2", to: "led1.anode", color: "#22c55e", curved: false, waypoints: wp([751.6, 136], [828.3, 136]) },
+    { from: "led1.cathode", to: "bb.tn_19", color: "#475569", curved: false, waypoints: wp([857.7, 144], [960, 144], [960, 550], [bbRailX(19), 550]) },
 
-    { from: "uno.A4", to: "lcd1.sda", color: "#a78bfa" },
-    { from: "uno.A5", to: "lcd1.scl", color: "#c084fc" },
-    { from: "bb.tp_23", to: "lcd1.vcc", color: "#ef4444" },
-    { from: "bb.tn_23", to: "lcd1.gnd", color: "#1f2937" },
+    { from: "uno.A4", to: "lcd1.sda", color: "#a78bfa", curved: false, waypoints: wp([716.5, 524], [922, 524], [922, 88]) },
+    { from: "uno.A5", to: "lcd1.scl", color: "#c084fc", curved: false, waypoints: wp([732, 536], [972, 536], [972, 106]) },
+    { from: "bb.tp_21", to: "lcd1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(21), 546], [984, 546], [984, 52]) },
+    { from: "bb.tn_21", to: "lcd1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(21), 556], [996, 556], [996, 70]) },
 
-    // 3x DC Motors + 4x Diverter Servos (bottom breadboard actuator power rail)
-    { from: "uno.D2", to: "motor_infeed.en", color: "#a855f7" },
-    { from: "bb.bp_2", to: "motor_infeed.vcc", color: "#ef4444" },
-    { from: "bb.bn_2", to: "motor_infeed.gnd", color: "#1f2937" },
+    // --- 6. Zona Kanan Kolom 1: 4x Servo Diverter (D4, D5, D6, D8 + Rel Bawah Breadboard) ---
+    { from: "uno.D4", to: "servo1.signal", color: "#dc2626", curved: false, waypoints: wp([691, 228], [1024, 228], [1024, 227]) },
+    { from: "bb.bp_2", to: "servo1.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(2), 738], [1034, 738], [1034, 243]) },
+    { from: "bb.bn_2", to: "servo1.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(2), 750], [1046, 750], [1046, 259]) },
 
-    { from: "uno.D11", to: "motor_sing.en", color: "#3b82f6" },
-    { from: "bb.bp_5", to: "motor_sing.vcc", color: "#ef4444" },
-    { from: "bb.bn_5", to: "motor_sing.gnd", color: "#1f2937" },
+    { from: "uno.D5", to: "servo2.signal", color: "#f59e0b", curved: false, waypoints: wp([675.5, 216], [1012, 216], [1012, 357]) },
+    { from: "bb.bp_5", to: "servo2.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(5), 762], [1034, 762], [1034, 373]) },
+    { from: "bb.bn_5", to: "servo2.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(5), 774], [1046, 774], [1046, 389]) },
 
-    { from: "uno.D3", to: "motor_belt.en", color: "#eab308" },
-    { from: "bb.bp_8", to: "motor_belt.vcc", color: "#ef4444" },
-    { from: "bb.bn_8", to: "motor_belt.gnd", color: "#1f2937" },
+    { from: "uno.D6", to: "servo3.signal", color: "#22c55e", curved: false, waypoints: wp([660, 204], [1000, 204], [1000, 487]) },
+    { from: "bb.bp_8", to: "servo3.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(8), 786], [1034, 786], [1034, 503]) },
+    { from: "bb.bn_8", to: "servo3.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(8), 798], [1046, 798], [1046, 519]) },
 
-    { from: "uno.D4", to: "servo1.signal", color: "#dc2626" },
-    { from: "bb.bp_11", to: "servo1.vcc", color: "#ef4444" },
-    { from: "bb.bn_11", to: "servo1.gnd", color: "#1f2937" },
+    { from: "uno.D8", to: "servo4.signal", color: "#94a3b8", curved: false, waypoints: wp([619, 192], [988, 192], [988, 617]) },
+    { from: "bb.bp_11", to: "servo4.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(11), 810], [1034, 810], [1034, 633]) },
+    { from: "bb.bn_11", to: "servo4.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(11), 822], [1046, 822], [1046, 649]) },
 
-    { from: "uno.D5", to: "servo2.signal", color: "#f59e0b" },
-    { from: "bb.bp_14", to: "servo2.vcc", color: "#ef4444" },
-    { from: "bb.bn_14", to: "servo2.gnd", color: "#1f2937" },
+    // --- 7. Zona Kanan Kolom 2: 3x Motor DC (D2, D3, D11 + Rel Bawah Breadboard) ---
+    { from: "uno.D2", to: "motor_infeed.en", color: "#a855f7", curved: false, waypoints: wp([722, 180], [1268, 180], [1268, 221]) },
+    { from: "bb.bp_15", to: "motor_infeed.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(15), 838], [1464, 838], [1464, 305], [1352, 305]) },
+    { from: "bb.bn_15", to: "motor_infeed.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(15), 850], [1476, 850], [1476, 317], [1380, 317]) },
 
-    { from: "uno.D6", to: "servo3.signal", color: "#22c55e" },
-    { from: "bb.bp_17", to: "servo3.vcc", color: "#ef4444" },
-    { from: "bb.bn_17", to: "servo3.gnd", color: "#1f2937" },
+    { from: "uno.D3", to: "motor_belt.en", color: "#eab308", curved: false, waypoints: wp([706.5, 168], [1254, 168], [1254, 401]) },
+    { from: "bb.bp_18", to: "motor_belt.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(18), 862], [1488, 862], [1488, 485], [1352, 485]) },
+    { from: "bb.bn_18", to: "motor_belt.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(18), 874], [1500, 874], [1500, 497], [1380, 497]) },
 
-    { from: "uno.D8", to: "servo4.signal", color: "#94a3b8" },
-    { from: "bb.bp_20", to: "servo4.vcc", color: "#ef4444" },
-    { from: "bb.bn_20", to: "servo4.gnd", color: "#1f2937" },
+    { from: "uno.D11", to: "motor_sing.en", color: "#3b82f6", curved: false, waypoints: wp([572.5, 156], [1240, 156], [1240, 581]) },
+    { from: "bb.bp_21", to: "motor_sing.vcc", color: "#ef4444", curved: false, waypoints: wp([bbRailX(21), 886], [1352, 886]) },
+    { from: "bb.bn_21", to: "motor_sing.gnd", color: "#475569", curved: false, waypoints: wp([bbRailX(21), 898], [1380, 898]) },
   ];
 
   const bindings = [
@@ -668,27 +714,6 @@ function buildProject() {
     { partId: "led1", objectId: "control_led", mapping: "brightness:glow", params: { on: 1.8 } },
     { partId: "lcd1", objectId: "control_lcd", mapping: "text:screen" },
   ];
-
-  const layout = {
-    board: { x: 34, y: 84 },
-    breadboard: { x: 34, y: 280 },
-    force1: { x: 405, y: 16 },
-    pot1: { x: 560, y: 16 },
-    gas1: { x: 715, y: 16 },
-    color1: { x: 880, y: 16 },
-    laser1: { x: 1065, y: 16 },
-    motor_infeed: { x: 405, y: 175 },
-    motor_sing: { x: 540, y: 175 },
-    motor_belt: { x: 675, y: 175 },
-    estop1: { x: 815, y: 175 },
-    res_led1: { x: 945, y: 175 },
-    led1: { x: 1055, y: 175 },
-    lcd1: { x: 1065, y: 335 },
-    servo1: { x: 405, y: 335 },
-    servo2: { x: 565, y: 335 },
-    servo3: { x: 725, y: 335 },
-    servo4: { x: 885, y: 335 },
-  };
 
   return {
     format: "rakit-project",

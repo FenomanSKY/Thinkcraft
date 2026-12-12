@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Teruskan opsi force ke advancePhysics saat single-step dijalankan dalam kondisi paused.
 // [Diubah oleh Codex - 2026-11-30] Terapkan binding sesudah substep yang mencapai timestamp MCU.
 import type { SimState } from "@rakit/shared";
 import type { WorldController } from "@rakit/world3d";
@@ -51,6 +52,9 @@ export class PhysicsTimeline {
       this.refresh();
     }
 
+    const state = batch.state;
+    const forceStep = state === "paused" && batch.timeMs > this.timeMs;
+
     // Apply all simultaneous changes together and retain their emission order for overlapping keys.
     for (let start = 0; start < batch.changes.length;) {
       const timeMs = batch.changes[start]!.timeMs;
@@ -58,17 +62,16 @@ export class PhysicsTimeline {
       while (batch.changes[end]?.timeMs === timeMs) end++;
       const changes = batch.changes.slice(start, end);
       this.advanceTo(timeMs, () => {
-        for (const { partId, state } of changes) {
-          this.partStates[partId] = { ...this.partStates[partId], ...state };
+        for (const { partId, state: partState } of changes) {
+          this.partStates[partId] = { ...this.partStates[partId], ...partState };
         }
-        if (simOwnsWorld(this.state)) this.refresh();
-      });
+        if (simOwnsWorld(this.state) || forceStep) this.refresh();
+      }, forceStep);
       start = end;
     }
 
-    const state = batch.state;
     if (state === this.queuedState) {
-      this.advanceTo(batch.timeMs);
+      this.advanceTo(batch.timeMs, undefined, forceStep);
       return;
     }
     this.queuedState = state;
@@ -81,12 +84,12 @@ export class PhysicsTimeline {
         this.forgetReadings();
       }
       this.refresh();
-    });
+    }, forceStep);
   }
 
-  private advanceTo(timeMs: number, apply?: () => void): void {
+  private advanceTo(timeMs: number, apply?: () => void, force = false): void {
     const seconds = (timeMs - this.timeMs) / 1000;
-    this.world.advancePhysics(seconds, apply);
+    this.world.advancePhysics(seconds, apply, force ? { force: true } : undefined);
     this.timeMs = timeMs;
   }
 }

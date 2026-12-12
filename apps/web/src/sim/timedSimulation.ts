@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Tandai reset timeline saat perintah "step" dimulai dari kondisi stopped/error.
 // [Diubah oleh Codex - 2026-11-30] Catat perubahan part pada siklus MCU sebelum sim-core menggabungkan telemetri UI.
 import type { PartInstance, SimEvent, SimState } from "@rakit/shared";
 import type { SimWorkerCommand } from "@rakit/sim-core";
@@ -67,6 +68,7 @@ export function createTimedSimulation(publish: (batch: TimedSimBatch) => void) {
           if (command.type === "stop") resetAt = "stopped";
           if (command.type === "reset") resetAt = state === "running" ? "running" : "idle";
           if (command.type === "start" && (state === "stopped" || state === "error")) resetAt = "running";
+          if (command.type === "step" && (state === "stopped" || state === "error")) resetAt = "paused";
           if (resetAt) changes = [];
           sim.send(command);
           resetAt = undefined;

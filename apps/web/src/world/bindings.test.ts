@@ -106,3 +106,25 @@ it("resets the physics and sensor state when a running AVR resets at time zero",
   ] });
   expect(operations).toEqual(["running", "open", "hold", "reset", "forget sensors", "closed", "running", "closed"]);
 });
+
+// [Diubah oleh Gemini - 2026-12-12] Uji PhysicsTimeline meneruskan opsi force saat single-step dijalankan dalam kondisi paused.
+it("forces physics substeps when stepping deterministically while paused", () => {
+  const calls: { seconds: number | null; force?: boolean }[] = [];
+  const world = {
+    resetPhysics: () => undefined,
+    setPhysicsRunning: () => undefined,
+    advancePhysics: (seconds: number | null, apply?: () => void, options?: { force?: boolean }) => {
+      calls.push({ seconds, force: options?.force });
+      apply?.();
+    },
+  };
+  const timeline = new PhysicsTimeline(
+    world,
+    { timeMs: 100, state: "paused", partStates: {} },
+    () => undefined,
+    () => undefined,
+  );
+  calls.length = 0;
+  timeline.ingest({ timeMs: 120, state: "paused", reset: false, changes: [] });
+  expect(calls).toEqual([{ seconds: 0.02, force: true }]);
+});

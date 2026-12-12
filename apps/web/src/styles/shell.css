@@ -315,14 +315,14 @@ kbd { font: 11px var(--font-mono); border: 1px solid var(--line-strong); border-
   .tab { padding: 6px 8px; }
 }
 
-/* [Diubah oleh Gemini - 2026-12-07] Responsive container rules untuk .world-bar dengan tombol Magnet & Cable (0 overflow dari 1230x600 s.d. 1920x1080). */
+/* [Diubah oleh Gemini - 2026-12-12] Sesuaikan breakpoint .world-bar setelah penambahan tombol Clean View agar 0 overflow di 1230x600..1920x1080. */
 /* the 3D pane can get narrow in Split view: drop secondary labels first */
 .world { container-type: inline-size; }
-@container (max-width: 560px) {
+@container (max-width: 600px) {
   .world-bar .chip-txt, .world-bar .magnet-lbl { display: none; }
   .world-bar .sep { margin: 0 2px; }
 }
-@container (max-width: 505px) {
+@container (max-width: 545px) {
   .world-bar .proj, .world-bar .sep { display: none; }
   .world-bar .icon-btn { min-width: 24px; padding: 0 3px; }
   .world-bar .btn { padding: 3px 5px; }
@@ -337,3 +337,444 @@ kbd { font: 11px var(--font-mono); border: 1px solid var(--line-strong); border-
 .workspace > .bindings-strip { grid-row: 3; }
 .workspace > .splitter-dock { grid-row: 4; }
 .workspace > .dock { grid-row: 5; }
+
+/* [Diubah oleh Gemini - 2026-12-12] Clean Simulation View (.clean-sim) — 100% full-viewport 3D simulation without dashboards + frosted glass floating playback/camera HUD. */
+.clean-view-trigger {
+  padding: 4px 9px;
+  font-size: var(--type-small);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.clean-view-trigger:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.app.clean-sim {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "main";
+  overflow: hidden;
+}
+.app.clean-sim > .topbar,
+.app.clean-sim > .rail,
+.app.clean-sim > .library,
+.app.clean-sim > .inspector,
+.app.clean-sim > .splitter-lib,
+.app.clean-sim > .splitter-insp,
+.app.clean-sim > .statusbar {
+  display: none !important;
+}
+.app.clean-sim > .workspace {
+  grid-area: main;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100vh;
+  width: 100vw;
+  border: 0;
+}
+.app.clean-sim .workspace-head,
+.app.clean-sim .bindings-strip,
+.app.clean-sim .splitter-dock,
+.app.clean-sim .dock,
+.app.clean-sim .splitter-split,
+.app.clean-sim .circuit,
+.app.clean-sim .world-design {
+  display: none !important;
+}
+.app.clean-sim .workspace > .center {
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: minmax(0, 1fr);
+  border: 0;
+  height: 100%;
+  width: 100%;
+}
+.app.clean-sim .world-world {
+  height: 100%;
+  width: 100%;
+  border: 0;
+}
+.app.clean-sim .world-world > .pane-head,
+.app.clean-sim .world-world > .world-actions,
+.app.clean-sim .world-world > .world-bar {
+  display: none !important;
+}
+.app.clean-sim .world-world > .world-canvas {
+  height: 100%;
+  width: 100%;
+}
+.toast.cleansim-notice {
+  bottom: 78px;
+}
+
+/* Floating Clean Simulation HUD */
+.cleansim-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  font-family: var(--font-ui);
+}
+.cleansim-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+[data-theme="light"] .cleansim-pill {
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  box-shadow: 0 8px 26px rgba(24, 38, 30, 0.14);
+}
+.cleansim-hud.is-hidden .cleansim-pill,
+.cleansim-hud.is-hidden .cleansim-popover {
+  opacity: 0;
+  pointer-events: none !important;
+  transform: translateY(6px);
+}
+.cleansim-top-left {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  max-width: calc(100vw - 260px);
+}
+.cleansim-top-right {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+}
+.cleansim-dock-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.cleansim-dock {
+  flex-wrap: nowrap;
+  padding: 5px 10px;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cleansim-dock::-webkit-scrollbar {
+  display: none;
+}
+.cs-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.cs-vsep {
+  width: 1px;
+  height: 20px;
+  background: var(--line);
+  flex: none;
+  margin: 0 2px;
+}
+.cs-arrow-back {
+  transform: rotate(180deg);
+}
+.cs-project-name {
+  font-weight: 600;
+  font-size: var(--type-small);
+  color: var(--text);
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cs-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-micro);
+  color: var(--text-muted);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+}
+.cs-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-subtle);
+}
+.cs-status.running {
+  color: var(--live);
+  background: var(--live-wash);
+}
+.cs-status.running i {
+  background: var(--live);
+  box-shadow: 0 0 7px var(--live);
+}
+.cs-status.paused {
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+.cs-status.paused i {
+  background: var(--accent);
+}
+.cs-status.error {
+  color: var(--danger);
+  background: var(--danger-wash);
+}
+.cs-status.error i {
+  background: var(--danger);
+}
+.cs-clock {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  min-width: 64px;
+  text-align: right;
+}
+.cs-speed-badge {
+  font: 700 10.5px var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.cs-speed-badge.slow {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.cs-speed-badge.fast {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--info) 40%, transparent);
+}
+.cs-btn,
+.cs-icon-btn,
+.cs-speed-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 999px;
+  height: 28px;
+  padding: 0 9px;
+  font: 600 12px var(--font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.cs-icon-btn {
+  width: 28px;
+  padding: 0;
+}
+.cs-btn:hover:not(:disabled),
+.cs-icon-btn:hover:not(:disabled),
+.cs-speed-chip:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+.cs-btn:disabled,
+.cs-icon-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.cs-btn.on,
+.cs-icon-btn.on,
+.cs-speed-chip.on {
+  color: var(--accent);
+  background: var(--accent-wash);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.cs-btn.cs-primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+  padding: 0 13px;
+}
+.cs-btn.cs-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.cs-exit kbd {
+  font-size: 10px;
+  padding: 0 4px;
+  opacity: 0.8;
+}
+.cs-speed-chip {
+  font: 600 11px var(--font-mono);
+  padding: 0 6px;
+  height: 26px;
+}
+.cs-follow-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 6px 0 9px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+  font-size: var(--type-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cs-follow-chip.picking {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 16%, transparent);
+  border-color: color-mix(in srgb, var(--info) 45%, transparent);
+}
+.cs-fly-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--info);
+  padding: 0 7px;
+}
+.cs-mini-close {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cs-mini-close:hover {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.cleansim-popover {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  color: var(--text);
+}
+.cleansim-speed-pop {
+  gap: 10px;
+  padding: 7px 14px;
+}
+.cleansim-speed-pop input[type="range"] {
+  width: 180px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.cs-slider-val {
+  min-width: 44px;
+  text-align: right;
+  font-weight: 700;
+  color: var(--accent);
+}
+.cleansim-help-pop {
+  position: absolute;
+  right: 16px;
+  bottom: 72px;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px;
+  width: min(440px, calc(100vw - 32px));
+}
+.cs-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--type-small);
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 5px;
+}
+.cs-shortcut-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 14px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.cs-shortcut-grid kbd {
+  font-size: 10px;
+  padding: 0 4px;
+  color: var(--text);
+}
+.cleansim-toast {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: var(--type-small);
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+.cleansim-reveal-zone {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 240px;
+  height: 52px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 10px;
+  pointer-events: auto;
+}
+.cleansim-reveal-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 75%, transparent);
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font: 600 11.5px var(--font-ui);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.cleansim-reveal-zone:hover .cleansim-reveal-btn,
+.cleansim-reveal-btn:focus-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (max-width: 980px) {
+  .cs-project-name { display: none; }
+  .cs-hide-hud span { display: none; }
+}

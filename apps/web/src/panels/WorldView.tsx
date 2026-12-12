@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Integrasi Clean Simulation View (mode presentasi tanpa dasbor, kamera bebas, follow objek, toggle grid/overlay, snapshot PNG, dan CleanSimOverlay).
 // [Diubah oleh Gemini - 2026-12-07] Tambah kontrol tombol Magnet snap/align ala Tinkercad (toggle M, Drop D, & worldBus magnetSnap).
 // [Diubah oleh Gemini - 2026-12-06] Sinkronisasi overlay 3D sensor/connector/hubungan, kontrol filter overlay di toolbar, dan penyesuaian visual langsung (adjust).
 // [Diubah oleh Codex - 2026-11-30] Hubungkan fisika dan sensor ke timeline worker di luar pembaruan React.
@@ -32,10 +33,14 @@ import { buildWorldOverlays } from "../world/visualOverlays";
 import { Icon, type IconName } from "../components/Icon";
 import { worldBus } from "../world/bus";
 import { SHAPE_DRAG_TYPE, shapePalette, type PaletteShape } from "./Library";
+import { CleanSimOverlay } from "./CleanSimOverlay";
 
 declare global {
   interface Window {
-    __thinkcraftWorld?: { bodies: WorldController["physicsBodies"] };
+    __thinkcraftWorld?: {
+      bodies: WorldController["physicsBodies"];
+      camera: WorldController["getCameraSnapshot"];
+    };
   }
 }
 
@@ -76,10 +81,14 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [tool, setTool] = useState<TransformTool>("translate");
   const [camera, setCamera] = useState<CameraMode>("orbit");
+  const [cameraSpeed, setCameraSpeed] = useState(1);
   const [projection, setProjection] = useState<ProjectionMode>("perspective");
   const [shape, setShape] = useState<ParametricShapeKind>("box");
   const [error, setError] = useState<string | null>(null);
   const [magnetEnabled, setMagnetEnabled] = useState(true);
+  const [gridVisible, setGridVisible] = useState(true);
+  const [followObjectId, setFollowObjectId] = useState<string | null>(null);
+  const [followPickMode, setFollowPickMode] = useState(false);
   const [editMenu, setEditMenu] = useState(false);
   const [overlayMenu, setOverlayMenu] = useState(false);
   const [overlayOpts, setOverlayOpts] = useState<WorldOverlayOptions>(() => ({
@@ -92,6 +101,12 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const scene = useStudio((s) => s.doc.scene);
   const snap = scene.gridSnapMm ?? 1;
   const theme = useStudio((s) => s.ui.theme);
+  const cleanSim = useStudio((s) => s.ui.cleanSim && s.ui.screen === "workbench");
+  const isCleanWorld = cleanSim && mode === "world";
+  const cleanWorldRef = useRef(isCleanWorld);
+  cleanWorldRef.current = isCleanWorld;
+  const followPickRef = useRef(followPickMode);
+  followPickRef.current = followPickMode;
   const selection = useStudio((s) => s.worldSelection);
 
   // Create / dispose the world.
@@ -102,7 +117,12 @@ export function WorldView({ mode }: { mode: WorldMode }) {
     worldRef.current = world;
     activeWrites.current.clear();
     latestReadings.current.clear();
-    if (import.meta.env.DEV && mode === "world") window.__thinkcraftWorld = { bodies: () => world.physicsBodies() };
+    if (import.meta.env.DEV && mode === "world") {
+      window.__thinkcraftWorld = {
+        bodies: () => world.physicsBodies(),
+        camera: () => world.getCameraSnapshot(),
+      };
+    }
     const initial = useStudio.getState().doc.scene;
     world.setScene(initial);
     lastScene.current = initial;
@@ -115,9 +135,20 @@ export function WorldView({ mode }: { mode: WorldMode }) {
       world.on("command", (cmd) => {
         lastScene.current = useStudio.getState().applyWorldCommand(cmd);
       }),
-      world.on("select", (ids) => useStudio.getState().setWorldSelection(ids)),
+      world.on("select", (ids) => {
+        useStudio.getState().setWorldSelection(ids);
+        if (cleanWorldRef.current && followPickRef.current && ids.length > 0) {
+          world.setFollowObject(ids[0]!);
+          setFollowPickMode(false);
+        }
+      }),
       world.on("cableSelect", (id) => useStudio.getState().setSelectedCable(id)),
-      world.on("cameraChange", (state) => { setCamera(state.mode); setProjection(state.projection); }),
+      world.on("cameraChange", (state) => {
+        setCamera(state.mode);
+        setProjection(state.projection);
+        setCameraSpeed(state.speed);
+      }),
+      world.on("followChange", (id) => setFollowObjectId(id)),
       world.on("magnetChange", (on) => setMagnetEnabled(on)),
       world.on("error", (e) => setError(e.message)),
       world.on("adjust", (ev) => applyVisualAdjust(ev)),
@@ -183,6 +214,25 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   useEffect(() => {
     worldRef.current?.setOverlayOptions(overlayOpts);
   }, [overlayOpts]);
+
+  useEffect(() => {
+    const world = worldRef.current;
+    if (!world || mode !== "world") return;
+    world.setPresentationMode(isCleanWorld);
+    if (!isCleanWorld) {
+      setFollowPickMode(false);
+      world.setGridVisible(true);
+      setGridVisible(true);
+    } else {
+      setEditMenu(false);
+      setOverlayMenu(false);
+    }
+    const id1 = requestAnimationFrame(() => {
+      world.resize();
+      requestAnimationFrame(() => world.resize());
+    });
+    return () => cancelAnimationFrame(id1);
+  }, [isCleanWorld, mode]);
 
   useEffect(() => {
     // Wait a frame so the new theme tokens are applied to the document first.
@@ -327,6 +377,42 @@ export function WorldView({ mode }: { mode: WorldMode }) {
   const editableIds = editable.map((obj) => obj.id);
   const canChange = !editingDisabled && editable.length > 0;
 
+  const captureCleanSnapshot = () => {
+    const dataUrl = w()?.captureSnapshot();
+    if (!dataUrl) return;
+    const slug = (useStudio.getState().doc.name || "thinkcraft")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "thinkcraft";
+    const tSec = Math.round(useStudio.getState().sim.timeMs / 100) / 10;
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `${slug}-${tSec}s.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const toggleFollow = () => {
+    const world = w();
+    if (!world) return;
+    if (followObjectId) {
+      world.setFollowObject(null);
+      setFollowPickMode(false);
+      return;
+    }
+    if (followPickMode) {
+      setFollowPickMode(false);
+      return;
+    }
+    const sel = world.getSelection();
+    if (sel.length > 0) {
+      world.setFollowObject(sel[0]!);
+      return;
+    }
+    setFollowPickMode(true);
+  };
+
   const objectCount = scene.objects.length;
   const TOOL_ICON: Record<TransformTool, IconName> = { select: "pointer", translate: "move", rotate: "rotate", cable: "cable" };
   const TOOL_LABEL: Record<TransformTool, string> = { select: "Select", translate: "Move", rotate: "Rotate", cable: "Cable (C)" };
@@ -424,8 +510,34 @@ export function WorldView({ mode }: { mode: WorldMode }) {
             if (value) world.addShape(value.kind, at, { role: value.role });
           }
         }}>
-        {editingDisabled && <span className="world-edit-hint" role="status">Stop the simulation to edit</span>}
-        {overlayMenu && (
+        {editingDisabled && !isCleanWorld && <span className="world-edit-hint" role="status">Stop the simulation to edit</span>}
+        {isCleanWorld && (
+          <CleanSimOverlay
+            cameraMode={camera}
+            cameraSpeed={cameraSpeed}
+            overlayVisible={overlayOpts.visible}
+            gridVisible={gridVisible}
+            followObjectId={followObjectId}
+            followPickMode={followPickMode}
+            onSetCameraMode={(m) => { setCamera(m); w()?.setCameraMode(m); }}
+            onViewPreset={(preset) => w()?.viewFrom(preset)}
+            onFit={() => w()?.fit("all")}
+            onResetCamera={() => w()?.resetCamera()}
+            onToggleOverlays={() => setOverlayOpts((o) => ({ ...o, visible: !o.visible }))}
+            onToggleGrid={() => {
+              setGridVisible((prev) => {
+                const next = !prev;
+                w()?.setGridVisible(next);
+                return next;
+              });
+            }}
+            onToggleFollow={toggleFollow}
+            onClearFollow={() => { w()?.setFollowObject(null); setFollowPickMode(false); }}
+            onResetPhysics={() => w()?.resetPhysics()}
+            onSnapshot={captureCleanSnapshot}
+          />
+        )}
+        {overlayMenu && !isCleanWorld && (
           <div className="world-overlay-popover" role="dialog" aria-label="Visual overlays">
             <div className="world-overlay-head">
               <b>Visual overlays</b>
@@ -565,6 +677,17 @@ export function WorldView({ mode }: { mode: WorldMode }) {
         >
           <Icon name="eye" />
         </button>
+        {mode === "world" && (
+          <button
+            type="button"
+            className="icon-btn ghost"
+            aria-label="Clean simulation view"
+            title="Clean simulation view — full viewport without dashboards (Shift+F)"
+            onClick={() => useStudio.getState().setUi({ cleanSim: true, cleanSimHudHidden: false })}
+          >
+            <Icon name="cinema" />
+          </button>
+        )}
         <button className="icon-btn ghost" title={has ? "Fit selection" : "Fit all"} aria-label="Fit" onClick={() => w()?.fit(has ? "selection" : "all")}><Icon name="target" /></button>
       </div>
       {error && (

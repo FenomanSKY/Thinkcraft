@@ -1,3 +1,4 @@
+// [Diubah oleh Gemini - 2026-12-12] Dukung slow-motion hingga 0.05x dan perintah single-step deterministik ("step") untuk inspeksi frame-by-frame.
 // [Diubah oleh Codex - 2026-11-29] Integrasi AVR TWI dan pembacaan duty PWM saat timer melepas pin.
 // [Diubah oleh Codex - 2026-11-29] Instalasi AVR TWI dan registrasi slave I2C saat MCU dibangun ulang.
 
@@ -33,7 +34,7 @@ import { PwmTracker } from "./pwm-tracker.js";
 export const ARDUINO_UNO_CLOCK_HZ = 16_000_000;
 export const ARDUINO_UNO_SRAM_BYTES = 2048;
 export const DEFAULT_BATCH_INTERVAL_MS = 16; // ~60 Hz UI update cap
-export const MIN_SPEED_MULTIPLIER = 0.1;
+export const MIN_SPEED_MULTIPLIER = 0.05;
 export const MAX_SPEED_MULTIPLIER = 4;
 
 export interface ArduinoUnoSimOptions {
@@ -209,6 +210,29 @@ export class ArduinoUnoSim {
         this.stopRealTimeLoop();
         this.realTimeFactor = 0;
         this.setState("paused");
+        this.pendingTimeDirty = true;
+        this.flushEvents();
+        break;
+      }
+
+      case "step": {
+        if (!this.loadedProgram) {
+          this.setState("error", "No HEX program loaded");
+          this.flushEvents();
+          return;
+        }
+        this.stopRealTimeLoop();
+        if (this.state === "stopped" || this.state === "error") {
+          this.rebuildMcu();
+        }
+        if (this.state !== "paused") {
+          this.setState("paused");
+        }
+        const rawMs = typeof cmd.ms === "number" && Number.isFinite(cmd.ms) ? cmd.ms : 20;
+        const stepMs = Math.max(1, Math.min(500, rawMs));
+        const stepCycles = Math.max(1, Math.round((stepMs / 1000) * this.clockFreqHz));
+        this.stepUntilCycle(this.cpu.cycles + stepCycles);
+        this.realTimeFactor = 0;
         this.pendingTimeDirty = true;
         this.flushEvents();
         break;
